@@ -29,9 +29,9 @@ jobs:
           cache: maven
           cache-dependency-path: backend/pom.xml
 
-      - name: Run backend tests
+      - name: Run backend tests (unit + MySQL Testcontainers IT)
         working-directory: backend
-        run: bash ./mvnw --batch-mode test
+        run: bash ./mvnw --batch-mode verify
 
       - name: Set up Node.js 22
         uses: actions/setup-node@v7
