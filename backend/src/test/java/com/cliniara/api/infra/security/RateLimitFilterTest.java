@@ -12,20 +12,18 @@ import static org.mockito.Mockito.*;
 class RateLimitFilterTest {
 
     @Test
-    @DisplayName("POST /auth/login deve bloquear com 429 ao exceder o limite de tentativas")
-    void deveBloquearPostAuthLoginAoExcederLimite() throws Exception {
-        var filter = new RateLimitFilter(2);
+    @DisplayName("POST /auth/login deve bloquear com 429 ao exceder o limite de tentativas falhas (401/403)")
+    void deveBloquearPostAuthLoginAoExcederLimiteDeFalhas() throws Exception {
+        var filter = new RateLimitFilter(2, 100);
 
         for (int i = 0; i < 2; i++) {
             var req = new MockHttpServletRequest("POST", "/auth/login");
             req.setRemoteAddr("192.168.0.10");
             var res = new MockHttpServletResponse();
-            var chain = mock(FilterChain.class);
+            FilterChain chain = (r, resp) -> ((MockHttpServletResponse) resp).setStatus(401);
 
             filter.doFilter(req, res, chain);
-
-            assertThat(res.getStatus()).isEqualTo(200);
-            verify(chain).doFilter(req, res);
+            assertThat(res.getStatus()).isEqualTo(401);
         }
 
         var reqExcedente = new MockHttpServletRequest("POST", "/auth/login");
@@ -41,13 +39,56 @@ class RateLimitFilterTest {
     }
 
     @Test
-    @DisplayName("POST /auth/login/ com barra final tambem deve contar no mesmo rate limit")
+    @DisplayName("logins bem-sucedidos (200) não devem consumir a cota de falhas")
+    void loginsBemSucedidosNaoDevemConsumirCotaDeFalhas() throws Exception {
+        var filter = new RateLimitFilter(2, 100);
+
+        for (int i = 0; i < 15; i++) {
+            var req = new MockHttpServletRequest("POST", "/auth/login");
+            req.setRemoteAddr("192.168.0.15");
+            var res = new MockHttpServletResponse();
+            var chain = mock(FilterChain.class);
+
+            filter.doFilter(req, res, chain);
+
+            assertThat(res.getStatus()).isEqualTo(200);
+            verify(chain).doFilter(req, res);
+        }
+    }
+
+    @Test
+    @DisplayName("teto separado anti-flood deve bloquear com 429 mesmo em logins 200 OK ao exceder limite de flood")
+    void deveBloquearPorTetoAntiFloodMesmoComLoginsValidos() throws Exception {
+        var filter = new RateLimitFilter(2, 5);
+
+        for (int i = 0; i < 5; i++) {
+            var req = new MockHttpServletRequest("POST", "/auth/login");
+            req.setRemoteAddr("192.168.0.16");
+            var res = new MockHttpServletResponse();
+            filter.doFilter(req, res, mock(FilterChain.class));
+            assertThat(res.getStatus()).isEqualTo(200);
+        }
+
+        var reqFlood = new MockHttpServletRequest("POST", "/auth/login");
+        reqFlood.setRemoteAddr("192.168.0.16");
+        var resFlood = new MockHttpServletResponse();
+        var chainFlood = mock(FilterChain.class);
+
+        filter.doFilter(reqFlood, resFlood, chainFlood);
+
+        assertThat(resFlood.getStatus()).isEqualTo(429);
+        verify(chainFlood, never()).doFilter(any(), any());
+    }
+
+    @Test
+    @DisplayName("POST /auth/login/ com barra final também deve contar no mesmo rate limit de falhas")
     void deveAplicarRateLimitEmPostAuthLoginComBarraFinal() throws Exception {
-        var filter = new RateLimitFilter(1);
+        var filter = new RateLimitFilter(1, 100);
 
         var req1 = new MockHttpServletRequest("POST", "/auth/login");
         req1.setRemoteAddr("192.168.0.11");
-        filter.doFilter(req1, new MockHttpServletResponse(), mock(FilterChain.class));
+        filter.doFilter(req1, new MockHttpServletResponse(),
+                (r, resp) -> ((MockHttpServletResponse) resp).setStatus(403));
 
         var req2 = new MockHttpServletRequest("POST", "/auth/login/");
         req2.setRemoteAddr("192.168.0.11");
@@ -61,9 +102,9 @@ class RateLimitFilterTest {
     }
 
     @Test
-    @DisplayName("rotas administrativas autenticadas sob /auth nao devem sofrer rate limit nem consumir cota do login")
+    @DisplayName("rotas administrativas autenticadas sob /auth não devem sofrer rate limit nem consumir cota do login")
     void naoDeveAplicarRateLimitEmRotasAdministrativasSobAuth() throws Exception {
-        var filter = new RateLimitFilter(1);
+        var filter = new RateLimitFilter(1, 2);
 
         String[][] rotasIgnoradas = {
                 {"GET", "/auth/medicos-disponiveis"},

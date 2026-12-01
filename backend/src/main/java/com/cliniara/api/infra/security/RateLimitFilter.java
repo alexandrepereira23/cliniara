@@ -19,19 +19,29 @@ import java.util.concurrent.ConcurrentHashMap;
 @Component
 public class RateLimitFilter extends OncePerRequestFilter {
 
-    private static final int LIMITE_PADRAO = 10;
+    private static final int LIMITE_FALHAS_PADRAO = 10;
+    private static final int LIMITE_FLOOD_PADRAO = 100;
     private static final long JANELA_SEGUNDOS = 15 * 60L; // 15 minutos
 
-    private final int limiteTentativas;
-    private final Map<String, LinkedList<Instant>> registros = new ConcurrentHashMap<>();
+    private final int limiteTentativasFalhas;
+    private final int limiteRequisicoesFlood;
+    private final Map<String, BucketIp> registros = new ConcurrentHashMap<>();
 
     public RateLimitFilter() {
-        this(LIMITE_PADRAO);
+        this(LIMITE_FALHAS_PADRAO, LIMITE_FLOOD_PADRAO);
+    }
+
+    public RateLimitFilter(int limiteTentativasFalhas) {
+        this(limiteTentativasFalhas, LIMITE_FLOOD_PADRAO);
     }
 
     @Autowired
-    public RateLimitFilter(@Value("${api.security.rate-limit.max-tentativas:10}") int limiteTentativas) {
-        this.limiteTentativas = limiteTentativas;
+    public RateLimitFilter(
+            @Value("${api.security.rate-limit.max-tentativas:10}") int limiteTentativasFalhas,
+            @Value("${api.security.rate-limit.max-flood-tentativas:100}") int limiteRequisicoesFlood
+    ) {
+        this.limiteTentativasFalhas = limiteTentativasFalhas;
+        this.limiteRequisicoesFlood = Math.max(limiteRequisicoesFlood, limiteTentativasFalhas);
     }
 
     @Override
@@ -49,14 +59,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
                                     FilterChain chain) throws ServletException, IOException {
         var ip = request.getRemoteAddr();
         var agora = Instant.now();
-        var limite = agora.minusSeconds(JANELA_SEGUNDOS);
+        var limiteJanela = agora.minusSeconds(JANELA_SEGUNDOS);
 
-        var tentativas = registros.computeIfAbsent(ip, k -> new LinkedList<>());
+        var bucket = registros.computeIfAbsent(ip, k -> new BucketIp());
 
-        synchronized (tentativas) {
-            tentativas.removeIf(t -> t.isBefore(limite));
+        synchronized (bucket) {
+            bucket.falhas.removeIf(t -> t.isBefore(limiteJanela));
+            bucket.requisicoes.removeIf(t -> t.isBefore(limiteJanela));
 
-            if (tentativas.size() >= limiteTentativas) {
+            if (bucket.falhas.size() >= limiteTentativasFalhas || bucket.requisicoes.size() >= limiteRequisicoesFlood) {
                 response.setStatus(429);
                 response.setContentType(MediaType.APPLICATION_JSON_VALUE);
                 response.getWriter().write(
@@ -64,9 +75,21 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 return;
             }
 
-            tentativas.add(agora);
+            bucket.requisicoes.add(agora);
         }
 
         chain.doFilter(request, response);
+
+        int status = response.getStatus();
+        if (status == HttpServletResponse.SC_UNAUTHORIZED || status == HttpServletResponse.SC_FORBIDDEN) {
+            synchronized (bucket) {
+                bucket.falhas.add(Instant.now());
+            }
+        }
+    }
+
+    private static final class BucketIp {
+        private final LinkedList<Instant> falhas = new LinkedList<>();
+        private final LinkedList<Instant> requisicoes = new LinkedList<>();
     }
 }
