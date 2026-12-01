@@ -48,6 +48,13 @@ public class Prontuario {
 
     private LocalDateTime dataRegistro;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private StatusProntuario status = StatusProntuario.FINALIZADO;
+
+    @Column(name = "finalizado_em")
+    private LocalDateTime finalizadoEm;
+
     private boolean ativo;
 
     @CreatedDate
@@ -57,8 +64,20 @@ public class Prontuario {
     @LastModifiedDate
     private LocalDateTime atualizadoEm;
 
+    public Prontuario(Long id, Consulta consulta, Medico medico, Paciente paciente,
+                      String anamnese, String diagnostico, String cid10, String observacoes,
+                      LocalDateTime dataRegistro, boolean ativo, LocalDateTime criadoEm, LocalDateTime atualizadoEm) {
+        this(id, consulta, medico, paciente, anamnese, diagnostico, cid10, observacoes,
+                dataRegistro, StatusProntuario.FINALIZADO, dataRegistro, ativo, criadoEm, atualizadoEm);
+    }
+
     public Prontuario(Consulta consulta, Medico medico, Paciente paciente,
                       String anamnese, String diagnostico, String cid10, String observacoes) {
+        this(consulta, medico, paciente, anamnese, diagnostico, cid10, observacoes, false);
+    }
+
+    public Prontuario(Consulta consulta, Medico medico, Paciente paciente,
+                      String anamnese, String diagnostico, String cid10, String observacoes, boolean rascunho) {
         this.consulta = consulta;
         this.medico = medico;
         this.paciente = paciente;
@@ -67,11 +86,21 @@ public class Prontuario {
         this.cid10 = cid10;
         this.observacoes = observacoes;
         this.dataRegistro = LocalDateTime.now();
+        this.status = rascunho ? StatusProntuario.RASCUNHO : StatusProntuario.FINALIZADO;
+        this.finalizadoEm = rascunho ? null : this.dataRegistro;
         this.ativo = true;
     }
 
+    public boolean isRascunho() {
+        return this.status == StatusProntuario.RASCUNHO;
+    }
+
     public boolean podeEditar() {
-        return LocalDateTime.now().isBefore(dataRegistro.plusHours(24));
+        if (this.status == StatusProntuario.RASCUNHO) {
+            return true;
+        }
+        LocalDateTime referencia = this.finalizadoEm != null ? this.finalizadoEm : this.dataRegistro;
+        return referencia != null && LocalDateTime.now().isBefore(referencia.plusHours(24));
     }
 
     public void atualizar(DadosAtualizacaoProntuario dados) {
@@ -79,6 +108,11 @@ public class Prontuario {
         if (dados.diagnostico() != null) this.diagnostico = dados.diagnostico();
         if (dados.cid10() != null) this.cid10 = dados.cid10();
         if (dados.observacoes() != null) this.observacoes = dados.observacoes();
+    }
+
+    public void finalizar() {
+        this.status = StatusProntuario.FINALIZADO;
+        this.finalizadoEm = LocalDateTime.now();
     }
 
     public void inativar() {

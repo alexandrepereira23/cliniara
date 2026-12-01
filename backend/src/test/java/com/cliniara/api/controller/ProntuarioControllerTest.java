@@ -348,4 +348,61 @@ class ProntuarioControllerTest {
                 .andExpect(jsonPath("$.campo").value("acesso_negado"))
                 .andExpect(jsonPath("$.mensagem").value("Apenas o médico responsável pode editar o prontuário"));
     }
+
+    @Test
+    @DisplayName("ROLE_MEDICO deve salvar prontuário parcial como RASCUNHO e receber 201")
+    void deveCriarProntuarioRascunhoParcial() throws Exception {
+        var resposta = new DadosDetalhamentoProntuario(
+                10L, 1L, "Dr. Carlos", "Maria", "Anamnese inicial", null, null, null,
+                java.time.LocalDateTime.now(), StatusProntuario.RASCUNHO, null, true, java.util.List.of());
+        when(prontuarioService.criar(any(), any())).thenReturn(resposta);
+
+        var dados = new DadosCadastroProntuario(1L, "Anamnese inicial", null, null, null, true);
+
+        mvc.perform(post("/prontuarios")
+                        .with(user(usuarioMedico())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(dados)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.status").value("RASCUNHO"));
+    }
+
+    @Test
+    @DisplayName("ROLE_MEDICO deve buscar prontuário por consultaId")
+    void deveBuscarProntuarioPorConsulta() throws Exception {
+        when(prontuarioService.buscarPorConsulta(anyLong(), any())).thenReturn(detalhamento());
+
+        mvc.perform(get("/prontuarios/consulta/1")
+                        .with(user(usuarioMedico())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.consultaId").value(1));
+    }
+
+    @Test
+    @DisplayName("ROLE_MEDICO deve finalizar prontuário em rascunho via PATCH")
+    void deveFinalizarProntuario() throws Exception {
+        when(prontuarioService.finalizar(anyLong(), any())).thenReturn(detalhamento());
+
+        mvc.perform(patch("/prontuarios/1/finalizar")
+                        .with(user(usuarioMedico())).with(csrf()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("FINALIZADO"));
+    }
+
+    @Test
+    @DisplayName("ROLE_MEDICO deve adicionar adendo imutável ao prontuário finalizado")
+    void deveAdicionarAdendoAoProntuario() throws Exception {
+        var adendo = new DadosAdendoProntuario(5L, 2L, "Dr. Carlos", "Exame anexado", java.time.LocalDateTime.now());
+        var resposta = new DadosDetalhamentoProntuario(
+                1L, 1L, "Dr. Carlos", "Maria", "Anamnese", "Diag", "J01", null,
+                java.time.LocalDateTime.now(), StatusProntuario.FINALIZADO, java.time.LocalDateTime.now(), true, java.util.List.of(adendo));
+        when(prontuarioService.adicionarAdendo(anyLong(), any(), any())).thenReturn(resposta);
+
+        mvc.perform(post("/prontuarios/1/adendos")
+                        .with(user(usuarioMedico())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new DadosCadastroAdendoProntuario("Exame anexado"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.adendos[0].conteudo").value("Exame anexado"));
+    }
 }

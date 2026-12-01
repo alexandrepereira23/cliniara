@@ -7,15 +7,21 @@ public record DadosListagemProntuario(
         Long consultaId,
         String nomePaciente,
         String diagnostico,
-        LocalDateTime dataRegistro
+        LocalDateTime dataRegistro,
+        StatusProntuario status
 ) {
+    public DadosListagemProntuario(Long id, Long consultaId, String nomePaciente, String diagnostico, LocalDateTime dataRegistro) {
+        this(id, consultaId, nomePaciente, diagnostico, dataRegistro, StatusProntuario.FINALIZADO);
+    }
+
     public DadosListagemProntuario(Prontuario p) {
         this(
                 p.getId(),
                 p.getConsulta().getId(),
                 p.getPaciente().getNome(),
                 p.getDiagnostico(),
-                p.getDataRegistro()
+                p.getDataRegistro(),
+                p.getStatus() != null ? p.getStatus() : StatusProntuario.FINALIZADO
         );
     }
 }

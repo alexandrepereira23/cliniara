@@ -169,6 +169,17 @@ class AtestadoControllerTest {
     }
 
     @Test
+    @DisplayName("ROLE_MEDICO deve listar atestados de um prontuário em GET /atestados/prontuario/{id}")
+    void deveListarAtestadosPorProntuario() throws Exception {
+        when(atestadoService.listarPorProntuario(anyLong(), any(Pageable.class), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        mvc.perform(get("/atestados/prontuario/1")
+                        .with(user(usuarioMedico())))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("deve rejeitar requisição não autenticada com 401")
     void deveRejeitarRequisicaoNaoAutenticada() throws Exception {
         mvc.perform(get("/atestados/1"))

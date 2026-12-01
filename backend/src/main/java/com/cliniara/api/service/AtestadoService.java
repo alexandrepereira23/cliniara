@@ -66,6 +66,22 @@ public class AtestadoService {
     }
 
     @Transactional(readOnly = true)
+    public Page<DadosListagemAtestado> listarPorProntuario(Long prontuarioId, Pageable pageable, Usuario usuarioLogado) {
+        if (!prontuarioRepository.existsById(prontuarioId)) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Prontuário não encontrado");
+        }
+        if (usuarioLogado.getAuthorities().contains(Perfil.ROLE_MEDICO)) {
+            var medico = medicoRepository.findByUsuario(usuarioLogado)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Usuário não possui cadastro de médico"));
+            return atestadoRepository
+                    .findAllByAtivoTrueAndProntuarioIdAndProntuarioMedicoId(prontuarioId, medico.getId(), pageable)
+                    .map(DadosListagemAtestado::new);
+        }
+        return atestadoRepository.findAllByAtivoTrueAndProntuarioId(prontuarioId, pageable)
+                .map(DadosListagemAtestado::new);
+    }
+
+    @Transactional(readOnly = true)
     public Page<DadosListagemAtestado> listarPorPaciente(Long pacienteId, Pageable pageable, Usuario usuarioLogado) {
         if (usuarioLogado.getAuthorities().contains(Perfil.ROLE_MEDICO)) {
             var medico = medicoRepository.findByUsuario(usuarioLogado)

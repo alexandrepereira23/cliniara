@@ -59,12 +59,13 @@ class PacientesControllerTest {
 
     private DadosCadastroPaciente dadosCadastro() {
         var endereco = new DadosEndereco("Rua A", "Bairro B", "01310100", "São Paulo", "SP", null, null);
-        return new DadosCadastroPaciente("Maria Silva", "maria@email.com", "11999999999", "12345678901", endereco);
+        return new DadosCadastroPaciente("Maria Silva", "maria@email.com", "11999999999", "52998224725", endereco);
     }
 
     private DadosDetalhamentoPaciente detalhamento() {
         var endereco = new Endereco("Rua A", "Bairro B", "01310100", "São Paulo", "SP", null, null);
-        return new DadosDetalhamentoPaciente(1L, "Maria Silva", "maria@email.com", "11999999999", "12345678901", endereco, true);
+        return new DadosDetalhamentoPaciente(1L, "Maria Silva", "maria@email.com", "11999999999", "52998224725",
+                java.time.LocalDate.of(1992, 3, 10), 34, endereco, true);
     }
 
     @Test
@@ -137,7 +138,23 @@ class PacientesControllerTest {
         mvc.perform(get("/pacientes/1")
                         .with(user(usuarioMedico())))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.cpf").value("12345678901"));
+                .andExpect(jsonPath("$.cpf").value("52998224725"))
+                .andExpect(jsonPath("$.dataNascimento").value("1992-03-10"))
+                .andExpect(jsonPath("$.idade").value(34));
+    }
+
+    @Test
+    @DisplayName("deve rejeitar cadastro de paciente com CPF matematicamente inválido (400)")
+    void deveRejeitarCadastroComCpfInvalido() throws Exception {
+        var endereco = new DadosEndereco("Rua A", "Bairro B", "01310100", "São Paulo", "SP", null, null);
+        var dadosInvalidos = new DadosCadastroPaciente("Maria Silva", "maria@email.com", "11999999999", "12345678901", endereco);
+
+        mvc.perform(post("/pacientes")
+                        .with(user(usuarioFuncionario())).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(dadosInvalidos)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$[0].campo").value("cpf"));
     }
 
     @Test

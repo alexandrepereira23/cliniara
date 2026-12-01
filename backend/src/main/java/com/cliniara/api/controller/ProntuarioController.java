@@ -51,9 +51,19 @@ public class ProntuarioController {
         return ResponseEntity.ok(prontuarioService.listar(pageable, usuario, q));
     }
 
+    @GetMapping("/consulta/{consultaId}")
+    @PreAuthorize("hasAnyRole('ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
+    @Operation(summary = "Buscar prontuário por consulta", description = "Retorna o prontuário ativo vinculado a uma consulta específica, incluindo adendos")
+    public ResponseEntity<DadosDetalhamentoProntuario> buscarPorConsulta(
+            @PathVariable Long consultaId,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return ResponseEntity.ok(prontuarioService.buscarPorConsulta(consultaId, usuario));
+    }
+
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
-    @Operation(summary = "Detalhar prontuário", description = "Retorna os dados completos de um prontuário")
+    @Operation(summary = "Detalhar prontuário", description = "Retorna os dados completos de um prontuário, incluindo adendos")
     public ResponseEntity<DadosDetalhamentoProntuario> detalhar(
             @PathVariable Long id,
             @AuthenticationPrincipal Usuario usuario
@@ -74,12 +84,33 @@ public class ProntuarioController {
 
     @PutMapping
     @PreAuthorize("hasRole('ROLE_MEDICO')")
-    @Operation(summary = "Atualizar prontuário", description = "Atualiza um prontuário dentro da janela de 24 horas após o registro")
+    @Operation(summary = "Atualizar prontuário", description = "Atualiza um prontuário em rascunho ou dentro da janela de 24 horas após a finalização")
     public ResponseEntity<DadosDetalhamentoProntuario> atualizar(
             @RequestBody @Valid DadosAtualizacaoProntuario dados,
             @AuthenticationPrincipal Usuario usuario
     ) {
         return ResponseEntity.ok(prontuarioService.atualizar(dados, usuario));
+    }
+
+    @PatchMapping("/{id}/finalizar")
+    @PreAuthorize("hasRole('ROLE_MEDICO')")
+    @Operation(summary = "Finalizar prontuário", description = "Finaliza um prontuário em rascunho exigindo anamnese e diagnóstico preenchidos")
+    public ResponseEntity<DadosDetalhamentoProntuario> finalizar(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return ResponseEntity.ok(prontuarioService.finalizar(id, usuario));
+    }
+
+    @PostMapping("/{id}/adendos")
+    @PreAuthorize("hasRole('ROLE_MEDICO')")
+    @Operation(summary = "Adicionar adendo ao prontuário", description = "Registra um adendo imutável em um prontuário finalizado")
+    public ResponseEntity<DadosDetalhamentoProntuario> adicionarAdendo(
+            @PathVariable Long id,
+            @RequestBody @Valid DadosCadastroAdendoProntuario dados,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return ResponseEntity.ok(prontuarioService.adicionarAdendo(id, dados, usuario));
     }
 
     @DeleteMapping("/{id}")

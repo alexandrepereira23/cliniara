@@ -62,6 +62,17 @@ public class AtestadoController {
         return ResponseEntity.ok(atestadoService.detalhar(id, usuario));
     }
 
+    @GetMapping("/prontuario/{prontuarioId}")
+    @PreAuthorize("hasAnyRole('ROLE_FUNCIONARIO', 'ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
+    @Operation(summary = "Listar atestados do prontuário", description = "Lista os atestados ativos vinculados a um prontuário. Médico vê apenas os seus")
+    public ResponseEntity<Page<DadosListagemAtestado>> listarPorProntuario(
+            @PathVariable Long prontuarioId,
+            @ParameterObject @PageableDefault(size = 10) Pageable pageable,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return ResponseEntity.ok(atestadoService.listarPorProntuario(prontuarioId, pageable, usuario));
+    }
+
     @GetMapping("/paciente/{pacienteId}")
     @PreAuthorize("hasAnyRole('ROLE_FUNCIONARIO', 'ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
     @Operation(summary = "Histórico de atestados do paciente", description = "Lista os atestados de um paciente. Médico vê apenas os que emitiu")

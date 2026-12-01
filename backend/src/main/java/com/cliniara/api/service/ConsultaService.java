@@ -87,6 +87,22 @@ public class ConsultaService {
     }
 
     @Transactional(readOnly = true)
+    public DadosListagemConsulta detalhar(Long id, Usuario usuario) {
+        var consulta = consultaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Consulta não encontrada"));
+
+        if (usuario.getAuthorities().contains(Perfil.ROLE_MEDICO)) {
+            var medico = medicoRepository.findByUsuario(usuario)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Usuário não possui cadastro de médico"));
+            if (!Objects.equals(consulta.getMedico().getId(), medico.getId())) {
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Acesso negado a esta consulta");
+            }
+        }
+
+        return new DadosListagemConsulta(consulta);
+    }
+
+    @Transactional(readOnly = true)
     public Page<DadosListagemConsulta> listar(
             Pageable paginacao,
             Usuario usuario,

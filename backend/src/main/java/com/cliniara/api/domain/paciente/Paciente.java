@@ -8,7 +8,9 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.Period;
 
 @Table(name = "pacientes")
 @Entity(name = "Paciente")
@@ -25,6 +27,10 @@ public class Paciente {
     private String email;
     private String telefone;
     private String cpf;
+
+    @Column(name = "data_nascimento")
+    private LocalDate dataNascimento;
+
     @Embedded
     private Endereco endereco;
 
@@ -37,13 +43,30 @@ public class Paciente {
     @LastModifiedDate
     private LocalDateTime atualizadoEm;
 
+    public Paciente(long id, String nome, String email, String telefone, String cpf,
+                    Endereco endereco, boolean ativo, LocalDateTime criadoEm, LocalDateTime atualizadoEm) {
+        this(id, nome, email, telefone, cpf, null, endereco, ativo, criadoEm, atualizadoEm);
+    }
+
     public Paciente(DadosCadastroPaciente dados) {
-     this.ativo = true;
-     this.nome = dados.nome();
-     this.email = dados.email();
-     this.telefone = dados.telefone();
-     this.cpf = dados.cpf();
-     this.endereco = new Endereco(dados.endereco());
+        this.ativo = true;
+        this.nome = dados.nome();
+        this.email = dados.email();
+        this.telefone = dados.telefone();
+        this.cpf = dados.cpf();
+        this.dataNascimento = dados.dataNascimento();
+        this.endereco = new Endereco(dados.endereco());
+    }
+
+    public Integer getIdade() {
+        if (this.dataNascimento == null) {
+            return null;
+        }
+        LocalDate hoje = LocalDate.now();
+        if (this.dataNascimento.isAfter(hoje)) {
+            return 0;
+        }
+        return Period.between(this.dataNascimento, hoje).getYears();
     }
 
     public void atualizarInformacoes(@Valid DadosAtualizacaoPaciente dados) {
@@ -52,6 +75,9 @@ public class Paciente {
         }
         if (dados.telefone() != null) {
             this.telefone = dados.telefone();
+        }
+        if (dados.dataNascimento() != null) {
+            this.dataNascimento = dados.dataNascimento();
         }
         if (dados.endereco() != null) {
             this.endereco.atualizarInformacoes(dados.endereco());

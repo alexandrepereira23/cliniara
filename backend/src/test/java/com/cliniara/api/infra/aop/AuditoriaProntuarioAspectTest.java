@@ -90,4 +90,40 @@ class AuditoriaProntuarioAspectTest {
         verify(auditoriaService).registrar(5L, RecursoAuditoria.ATESTADO, 11L,
                 10L, AcaoAuditoria.CRIOU, "127.0.0.1");
     }
+
+    @Test
+    @DisplayName("deve auditar finalização e adendo de prontuário como EDITOU")
+    void deveAuditarAdendoDeProntuarioComoEditou() throws Throwable {
+        var retorno = new com.cliniara.api.domain.prontuario.DadosDetalhamentoProntuario(
+                7L, 3L, "Dr. Carlos", "Maria", "Anamnese", "Diag", null, null, java.time.LocalDateTime.now());
+
+        when(joinPoint.getSignature()).thenReturn(signature);
+        when(signature.getName()).thenReturn("adicionarAdendo");
+        when(signature.getDeclaringTypeName()).thenReturn("com.cliniara.api.service.ProntuarioService");
+        when(joinPoint.getArgs()).thenReturn(new Object[]{7L, null, null});
+        when(joinPoint.proceed()).thenReturn(retorno);
+
+        aspect.auditar(joinPoint);
+
+        verify(auditoriaService).registrar(7L, RecursoAuditoria.PRONTUARIO, 7L,
+                10L, AcaoAuditoria.EDITOU, "127.0.0.1");
+    }
+
+    @Test
+    @DisplayName("deve auditar busca de prontuário por consulta como VISUALIZOU")
+    void deveAuditarBuscaPorConsultaComoVisualizou() throws Throwable {
+        var retorno = new com.cliniara.api.domain.prontuario.DadosDetalhamentoProntuario(
+                7L, 3L, "Dr. Carlos", "Maria", "Anamnese", "Diag", null, null, java.time.LocalDateTime.now());
+
+        when(joinPoint.getSignature()).thenReturn(signature);
+        when(signature.getName()).thenReturn("buscarPorConsulta");
+        when(signature.getDeclaringTypeName()).thenReturn("com.cliniara.api.service.ProntuarioService");
+        when(joinPoint.getArgs()).thenReturn(new Object[]{3L, null});
+        when(joinPoint.proceed()).thenReturn(retorno);
+
+        aspect.auditar(joinPoint);
+
+        verify(auditoriaService).registrar(7L, RecursoAuditoria.PRONTUARIO, 7L,
+                10L, AcaoAuditoria.VISUALIZOU, "127.0.0.1");
+    }
 }

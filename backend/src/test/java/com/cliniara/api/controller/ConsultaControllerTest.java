@@ -357,4 +357,24 @@ class ConsultaControllerTest {
                         .content(objectMapper.writeValueAsString(dados)))
                 .andExpect(status().isForbidden());
     }
+
+    @Test
+    @DisplayName("ROLE_MEDICO deve detalhar sua consulta por ID em GET /consultas/{id}")
+    void deveDetalharConsultaPorId() throws Exception {
+        var consulta = new DadosListagemConsulta(
+                10L, 2L, "Dr. Carlos", 5L, "Maria",
+                java.time.LocalDateTime.of(2026, 12, 8, 10, 0),
+                30,
+                java.time.LocalDateTime.of(2026, 12, 8, 10, 30),
+                PrioridadeConsulta.ROTINA, TipoConsulta.NORMAL,
+                StatusConsulta.EM_ATENDIMENTO, null, null
+        );
+        when(consultaService.detalhar(eq(10L), any(Usuario.class))).thenReturn(consulta);
+
+        mvc.perform(get("/consultas/10")
+                        .with(user(usuarioMedico())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(10))
+                .andExpect(jsonPath("$.status").value("EM_ATENDIMENTO"));
+    }
 }

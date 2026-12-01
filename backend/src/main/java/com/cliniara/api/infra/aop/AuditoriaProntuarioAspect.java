@@ -68,13 +68,17 @@ public class AuditoriaProntuarioAspect {
                 case "emitir", "detalhar" -> resultado instanceof DadosDetalhamentoAtestado d
                         ? new RecursoAuditado(d.prontuarioId(), RecursoAuditoria.ATESTADO, d.id())
                         : RecursoAuditado.atestado(null);
+                case "listarPorProntuario" -> args.length > 0 && args[0] instanceof Long id
+                        ? new RecursoAuditado(id, RecursoAuditoria.PRONTUARIO, id)
+                        : RecursoAuditado.prontuario(null);
                 default -> RecursoAuditado.atestado(null);
             };
         }
 
         Long prontuarioId = switch (metodo) {
-            // id vem do retorno após persistência
-            case "criar", "atualizar" -> resultado instanceof DadosDetalhamentoProntuario d ? d.id() : null;
+            // id vem do retorno após persistência ou consulta
+            case "criar", "atualizar", "finalizar", "adicionarAdendo", "buscarPorConsulta" ->
+                    resultado instanceof DadosDetalhamentoProntuario d ? d.id() : null;
             // primeiro argumento é o prontuarioId
             case "detalhar", "inativar" -> args.length > 0 && args[0] instanceof Long id ? id : null;
             // listar / listarPorPaciente: sem prontuarioId específico
@@ -119,7 +123,7 @@ public class AuditoriaProntuarioAspect {
     private AcaoAuditoria mapearAcao(String metodo) {
         return switch (metodo) {
             case "criar", "emitir" -> AcaoAuditoria.CRIOU;
-            case "atualizar", "inativar" -> AcaoAuditoria.EDITOU;
+            case "atualizar", "inativar", "finalizar", "adicionarAdendo" -> AcaoAuditoria.EDITOU;
             default -> AcaoAuditoria.VISUALIZOU;
         };
     }

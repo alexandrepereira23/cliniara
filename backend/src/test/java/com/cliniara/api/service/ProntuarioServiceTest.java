@@ -34,6 +34,7 @@ class ProntuarioServiceTest {
     @Mock ProntuarioRepository prontuarioRepository;
     @Mock ConsultaRepository consultaRepository;
     @Mock MedicoRepository medicoRepository;
+    @Mock ProntuarioAdendoRepository adendoRepository;
 
     @InjectMocks ProntuarioService prontuarioService;
 
@@ -215,5 +216,116 @@ class ProntuarioServiceTest {
                 .isInstanceOf(ResponseStatusException.class)
                 .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
                         .isEqualTo(HttpStatus.NOT_FOUND));
+    }
+
+    @Test
+    @DisplayName("deve salvar prontuário como RASCUNHO mesmo sem diagnóstico fechado")
+    void deveCriarProntuarioEmRascunhoParcial() {
+        var medico = medicoMock(1L);
+        var consulta = consultaAtiva(medico);
+        var usuario = usuarioMedico();
+
+        when(consultaRepository.findById(1L)).thenReturn(Optional.of(consulta));
+        when(prontuarioRepository.existsByConsultaId(1L)).thenReturn(false);
+        when(medicoRepository.findByUsuario(usuario)).thenReturn(Optional.of(medico));
+        when(prontuarioRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        var dados = new DadosCadastroProntuario(1L, "Queixa inicial", null, null, null, true);
+        var resultado = prontuarioService.criar(dados, usuario);
+
+        assertThat(resultado.status()).isEqualTo(StatusProntuario.RASCUNHO);
+        assertThat(resultado.finalizadoEm()).isNull();
+        assertThat(resultado.podeEditar()).isTrue();
+    }
+
+    @Test
+    @DisplayName("deve finalizar prontuário em RASCUNHO quando anamnese e diagnóstico estão preenchidos")
+    void deveFinalizarProntuarioEmRascunho() {
+        var medico = medicoMock(1L);
+        var consulta = consultaAtiva(medico);
+        var usuario = usuarioMedico();
+        var prontuario = new Prontuario(consulta, medico, mock(Paciente.class), "Anamnese ok", "Sinusite", "J01", null, true);
+
+        when(prontuarioRepository.findById(1L)).thenReturn(Optional.of(prontuario));
+        when(medicoRepository.findByUsuario(usuario)).thenReturn(Optional.of(medico));
+        when(prontuarioRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(adendoRepository.findAllByProntuarioIdOrdenados(any())).thenReturn(java.util.List.of());
+
+        var resultado = prontuarioService.finalizar(1L, usuario);
+
+        assertThat(resultado.status()).isEqualTo(StatusProntuario.FINALIZADO);
+        assertThat(resultado.finalizadoEm()).isNotNull();
+    }
+
+    @Test
+    @DisplayName("deve rejeitar finalização de rascunho sem diagnóstico com 400")
+    void deveRejeitarFinalizacaoSemDiagnostico() {
+        var medico = medicoMock(1L);
+        var consulta = consultaAtiva(medico);
+        var usuario = usuarioMedico();
+        var prontuario = new Prontuario(consulta, medico, mock(Paciente.class), "Anamnese ok", "   ", null, null, true);
+
+        when(prontuarioRepository.findById(1L)).thenReturn(Optional.of(prontuario));
+        when(medicoRepository.findByUsuario(usuario)).thenReturn(Optional.of(medico));
+
+        assertThatThrownBy(() -> prontuarioService.finalizar(1L, usuario))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.BAD_REQUEST));
+    }
+
+    @Test
+    @DisplayName("deve rejeitar finalização duplicada com 409")
+    void deveRejeitarFinalizacaoDuplicada() {
+        var medico = medicoMock(1L);
+        var consulta = consultaAtiva(medico);
+        var usuario = usuarioMedico();
+        var prontuario = new Prontuario(consulta, medico, mock(Paciente.class), "Anamnese", "Diag", null, null, false);
+
+        when(prontuarioRepository.findById(1L)).thenReturn(Optional.of(prontuario));
+        when(medicoRepository.findByUsuario(usuario)).thenReturn(Optional.of(medico));
+
+        assertThatThrownBy(() -> prontuarioService.finalizar(1L, usuario))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.CONFLICT));
+    }
+
+    @Test
+    @DisplayName("deve adicionar adendo imutável em prontuário finalizado")
+    void deveAdicionarAdendoEmProntuarioFinalizado() {
+        var medico = medicoMock(1L);
+        when(medico.getNome()).thenReturn("Dr. Carlos");
+        var consulta = consultaAtiva(medico);
+        var usuario = usuarioMedico();
+        var prontuario = new Prontuario(consulta, medico, mock(Paciente.class), "Anamnese", "Diag", null, null, false);
+        var adendo = new ProntuarioAdendo(prontuario, medico, "Complemento de exame laboratorial");
+
+        when(prontuarioRepository.findById(1L)).thenReturn(Optional.of(prontuario));
+        when(medicoRepository.findByUsuario(usuario)).thenReturn(Optional.of(medico));
+        when(adendoRepository.save(any())).thenReturn(adendo);
+        when(adendoRepository.findAllByProntuarioIdOrdenados(any())).thenReturn(java.util.List.of(adendo));
+
+        var resultado = prontuarioService.adicionarAdendo(1L, new DadosCadastroAdendoProntuario("Complemento de exame laboratorial"), usuario);
+
+        assertThat(resultado.adendos()).hasSize(1);
+        assertThat(resultado.adendos().get(0).conteudo()).isEqualTo("Complemento de exame laboratorial");
+    }
+
+    @Test
+    @DisplayName("deve rejeitar adendo em prontuário ainda em RASCUNHO com 400")
+    void deveRejeitarAdendoEmRascunho() {
+        var medico = medicoMock(1L);
+        var consulta = consultaAtiva(medico);
+        var usuario = usuarioMedico();
+        var prontuario = new Prontuario(consulta, medico, mock(Paciente.class), "Anamnese", null, null, null, true);
+
+        when(prontuarioRepository.findById(1L)).thenReturn(Optional.of(prontuario));
+        when(medicoRepository.findByUsuario(usuario)).thenReturn(Optional.of(medico));
+
+        assertThatThrownBy(() -> prontuarioService.adicionarAdendo(1L, new DadosCadastroAdendoProntuario("Texto"), usuario))
+                .isInstanceOf(ResponseStatusException.class)
+                .satisfies(ex -> assertThat(((ResponseStatusException) ex).getStatusCode())
+                        .isEqualTo(HttpStatus.BAD_REQUEST));
     }
 }

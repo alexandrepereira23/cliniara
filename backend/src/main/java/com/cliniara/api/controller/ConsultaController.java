@@ -92,6 +92,16 @@ public class ConsultaController {
         );
     }
 
+    @GetMapping("/{id}")
+    @PreAuthorize("hasAnyRole('ROLE_FUNCIONARIO', 'ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
+    @Operation(summary = "Detalhar consulta", description = "Retorna os dados da consulta para acompanhamento ou atendimento médico")
+    public ResponseEntity<DadosListagemConsulta> detalhar(
+            @PathVariable Long id,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return ResponseEntity.ok(consultaService.detalhar(id, usuario));
+    }
+
     @GetMapping("/{id}/historico")
     @PreAuthorize("hasAnyRole('ROLE_FUNCIONARIO', 'ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
     @Operation(summary = "Histórico de status da consulta", description = "Lista a trilha cronológica de transições de status da consulta")
