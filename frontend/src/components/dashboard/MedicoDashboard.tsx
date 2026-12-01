@@ -222,11 +222,13 @@ export function MedicoDashboard() {
                       <TableHead>Status</TableHead>
                       <TableHead>Prioridade</TableHead>
                       <TableHead>Tipo</TableHead>
+                      <TableHead>Ação</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {todayAppointments.map(appointment => {
                       const status: StatusConsulta = appointment.status ?? 'AGENDADA';
+                      const canOpenWorkspace = status === 'CHECK_IN' || status === 'EM_ATENDIMENTO' || status === 'CONCLUIDA';
                       return (
                         <TableRow key={appointment.id}>
                           <TableCell className="font-medium">{formatTime(appointment.dataHora)}</TableCell>
@@ -243,6 +245,16 @@ export function MedicoDashboard() {
                             </Badge>
                           </TableCell>
                           <TableCell>{tipoConsultaLabel[appointment.tipo]}</TableCell>
+                          <TableCell>
+                            {canOpenWorkspace && (
+                              <Button variant="outline" size="sm" asChild>
+                                <Link href={`/appointments/${appointment.id}/attend`}>
+                                  <Stethoscope className="h-3.5 w-3.5 mr-1" />
+                                  {status === 'CONCLUIDA' ? 'Ver atendimento' : 'Atender'}
+                                </Link>
+                              </Button>
+                            )}
+                          </TableCell>
                         </TableRow>
                       );
                     })}

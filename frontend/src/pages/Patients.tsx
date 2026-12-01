@@ -30,7 +30,8 @@ import {
 } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Users, Edit, Trash2, CreditCard, ChevronLeft, ChevronRight, Search, Loader2 } from 'lucide-react';
+import { Users, Edit, Trash2, CreditCard, ChevronLeft, ChevronRight, Search, Loader2, Eye } from 'lucide-react';
+import { Link } from 'wouter';
 import { toast } from 'sonner';
 import { pacientesApi } from '@/api/pacientes';
 import { convenioPacienteApi } from '@/api/convenioPaciente';
@@ -39,6 +40,7 @@ import { cepApi } from '@/api/cep';
 import { useAuth } from '@/hooks/useAuth';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { canWrite, canReadPatientConvenios } from '@/lib/rbac';
+import { formatAgeFromBirthDate, formatCpf, isValidCpf, sanitizeCpf } from '@/lib/cpf';
 import { extractApiError } from '@/lib/utils';
 import type {
   PacienteListagem,
@@ -57,6 +59,7 @@ interface FormState {
   email: string
   telefone: string
   cpf: string
+  dataNascimento: string
   endereco: FormEndereco
 }
 
@@ -65,6 +68,7 @@ const emptyForm = (): FormState => ({
   email: '',
   telefone: '',
   cpf: '',
+  dataNascimento: '',
   endereco: {},
 });
 
@@ -131,6 +135,7 @@ export default function Patients() {
           email: detail.email,
           telefone: detail.telefone,
           cpf: detail.cpf,
+          dataNascimento: detail.dataNascimento ?? '',
           endereco: { ...detail.endereco },
         });
       } catch {
@@ -193,6 +198,11 @@ export default function Patients() {
       return;
     }
 
+    if (!editingId && !isValidCpf(formData.cpf)) {
+      toast.error('CPF inválido. Verifique os 11 dígitos informados.');
+      return;
+    }
+
     const cep = (formData.endereco.cep ?? '').replace(/\D/g, '');
     if (!/^\d{8}$/.test(cep)) {
       toast.error('CEP deve conter exatamente 8 dígitos. Exemplo: 74000000.');
@@ -207,6 +217,7 @@ export default function Patients() {
           id: editingId,
           nome: formData.nome,
           telefone: formData.telefone,
+          ...(formData.dataNascimento ? { dataNascimento: formData.dataNascimento } : {}),
           endereco,
         };
         await pacientesApi.update(payload);
@@ -216,7 +227,8 @@ export default function Patients() {
           nome: formData.nome,
           email: formData.email,
           telefone: formData.telefone,
-          cpf: formData.cpf.replace(/\D/g, ''),
+          cpf: sanitizeCpf(formData.cpf),
+          ...(formData.dataNascimento ? { dataNascimento: formData.dataNascimento } : {}),
           endereco,
         };
         await pacientesApi.create(payload);
@@ -324,44 +336,63 @@ export default function Patients() {
                   <TableRow>
                     <TableHead>Nome</TableHead>
                     <TableHead>CPF</TableHead>
+                    <TableHead>Idade</TableHead>
                     <TableHead>E-mail</TableHead>
-                    {(allowWrite || allowReadConvenios) && <TableHead>Ações</TableHead>}
+                    <TableHead>Ações</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredPatients.map((patient) => (
+                  {filteredPatients.map((patient) => {
+                    const idadeLabel = formatAgeFromBirthDate(patient.dataNascimento, patient.idade);
+                    return (
                     <TableRow key={patient.id}>
-                      <TableCell className="font-medium">{patient.nome}</TableCell>
-                      <TableCell>{patient.cpf}</TableCell>
+                      <TableCell className="font-medium">
+                        <Link
+                          href={`/patients/${patient.id}`}
+                          className="text-foreground hover:text-primary hover:underline"
+                        >
+                          {patient.nome}
+                        </Link>
+                      </TableCell>
+                      <TableCell>{formatCpf(patient.cpf)}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{idadeLabel ?? '—'}</TableCell>
                       <TableCell className="text-sm text-muted-foreground">{patient.email}</TableCell>
-                      {(allowWrite || allowReadConvenios) && (
-                        <TableCell>
-                          <div className="flex items-center gap-2">
-                            {allowReadConvenios && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                title={allowWrite ? 'Gerenciar convênios' : 'Ver convênios'}
-                                onClick={() => handleOpenConvenios(patient)}
-                              >
-                                <CreditCard className="h-4 w-4 text-primary" />
+                      <TableCell>
+                        <div className="flex items-center gap-2">
+                          <Link href={`/patients/${patient.id}`}>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title="Ver ficha longitudinal do paciente"
+                            >
+                              <Eye className="h-4 w-4 text-primary" />
+                            </Button>
+                          </Link>
+                          {allowReadConvenios && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              title={allowWrite ? 'Gerenciar convênios' : 'Ver convênios'}
+                              onClick={() => handleOpenConvenios(patient)}
+                            >
+                              <CreditCard className="h-4 w-4 text-primary" />
+                            </Button>
+                          )}
+                          {allowWrite && (
+                            <>
+                              <Button variant="ghost" size="sm" onClick={() => handleOpenModal(patient)}>
+                                <Edit className="h-4 w-4" />
                               </Button>
-                            )}
-                            {allowWrite && (
-                              <>
-                                <Button variant="ghost" size="sm" onClick={() => handleOpenModal(patient)}>
-                                  <Edit className="h-4 w-4" />
-                                </Button>
-                                <Button variant="ghost" size="sm" onClick={() => handleDelete(patient.id)}>
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </TableCell>
-                      )}
+                              <Button variant="ghost" size="sm" onClick={() => handleDelete(patient.id)}>
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </>
+                          )}
+                        </div>
+                      </TableCell>
                     </TableRow>
-                  ))}
+                    );
+                  })}
                 </TableBody>
               </Table>
             </div>
@@ -450,8 +481,21 @@ export default function Patients() {
                     value={formData.cpf}
                     disabled={!!editingId}
                     onChange={e => setFormData(p => ({ ...p, cpf: e.target.value }))}
-                    placeholder="00000000000"
+                    placeholder="000.000.000-00"
                     maxLength={14}
+                  />
+                  {!editingId && sanitizeCpf(formData.cpf).length === 11 && !isValidCpf(formData.cpf) && (
+                    <p className="mt-1 text-xs text-destructive">CPF inválido — verifique os dígitos informados.</p>
+                  )}
+                </div>
+                <div>
+                  <Label className="mb-1.5 block" htmlFor="dataNascimento">Data de nascimento (opcional)</Label>
+                  <Input
+                    id="dataNascimento"
+                    type="date"
+                    max={new Date().toISOString().split('T')[0]}
+                    value={formData.dataNascimento}
+                    onChange={e => setFormData(p => ({ ...p, dataNascimento: e.target.value }))}
                   />
                 </div>
               </div>

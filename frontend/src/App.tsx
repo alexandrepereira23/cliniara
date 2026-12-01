@@ -11,7 +11,9 @@ const NotFound = lazy(() => import("@/pages/NotFound"));
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
 const Doctors = lazy(() => import("@/pages/Doctors"));
 const Patients = lazy(() => import("@/pages/Patients"));
+const PatientDetail = lazy(() => import("@/pages/PatientDetail"));
 const Appointments = lazy(() => import("@/pages/Appointments"));
+const AttendanceWorkspace = lazy(() => import("@/pages/AttendanceWorkspace"));
 const MedicalRecords = lazy(() => import("@/pages/MedicalRecords"));
 const Prescriptions = lazy(() => import("@/pages/Prescriptions"));
 const Certificates = lazy(() => import("@/pages/Certificates"));
@@ -86,7 +88,9 @@ function Router() {
         <Route path="/users" component={() => <AdminRoute component={Users} />} />
         <Route path="/doctors" component={() => <NonAdminRoute component={Doctors} />} />
         <Route path="/patients" component={() => <NonAdminRoute component={Patients} />} />
+        <Route path="/patients/:id" component={() => <NonAdminRoute component={PatientDetail} />} />
         <Route path="/appointments" component={() => <NonAdminRoute component={Appointments} />} />
+        <Route path="/appointments/:id/attend" component={() => <MedicoRoute component={AttendanceWorkspace} />} />
         <Route path="/medical-records" component={() => <ProntuarioRoute component={MedicalRecords} />} />
         <Route path="/prescriptions" component={() => <NonAdminRoute component={Prescriptions} />} />
         <Route path="/certificates" component={() => <NonAdminRoute component={Certificates} />} />

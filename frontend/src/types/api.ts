@@ -122,6 +122,7 @@ export interface PacienteCadastro {
   telefone: string
   cpf: string
   endereco: EnderecoPayload
+  dataNascimento?: string
 }
 
 export interface PacienteAtualizacao {
@@ -129,6 +130,7 @@ export interface PacienteAtualizacao {
   nome?: string
   telefone?: string
   endereco?: Partial<EnderecoPayload>
+  dataNascimento?: string
 }
 
 export interface PacienteListagem {
@@ -136,6 +138,8 @@ export interface PacienteListagem {
   nome: string
   email: string
   cpf: string
+  dataNascimento?: string | null
+  idade?: number | null
 }
 
 export interface PacienteDetalhamento extends PacienteListagem {
@@ -144,13 +148,47 @@ export interface PacienteDetalhamento extends PacienteListagem {
   ativo: boolean
 }
 
+// --- Alergias do Paciente ---
+export type TipoAlergia = 'MEDICAMENTO' | 'ALIMENTO' | 'AMBIENTAL' | 'OUTRO'
+export type GravidadeAlergia = 'LEVE' | 'MODERADA' | 'GRAVE'
+
+export interface AlergiaPaciente {
+  id: number
+  pacienteId: number
+  medicoId: number
+  nomeMedico: string
+  tipo: TipoAlergia
+  substancia: string
+  gravidade: GravidadeAlergia
+  observacoes?: string | null
+  criadoEm?: string
+}
+
+export interface AlergiaPacienteCadastro {
+  tipo: TipoAlergia
+  substancia: string
+  gravidade: GravidadeAlergia
+  observacoes?: string
+}
+
 // --- Prontuário ---
+export type StatusProntuario = 'RASCUNHO' | 'FINALIZADO'
+
+export interface AdendoProntuario {
+  id: number
+  medicoId: number
+  nomeMedico: string
+  conteudo: string
+  criadoEm: string
+}
+
 export interface ProntuarioListagem {
   id: number
   consultaId: number
   nomePaciente: string
-  diagnostico: string
+  diagnostico?: string | null
   dataRegistro: string
+  status?: StatusProntuario
 }
 
 export interface ProntuarioDetalhamento {
@@ -158,11 +196,15 @@ export interface ProntuarioDetalhamento {
   consultaId: number
   nomeMedico: string
   nomePaciente: string
-  anamnese: string
-  diagnostico: string
-  cid10?: string
-  observacoes?: string
+  anamnese?: string | null
+  diagnostico?: string | null
+  cid10?: string | null
+  observacoes?: string | null
   dataRegistro: string
+  status?: StatusProntuario
+  finalizadoEm?: string | null
+  podeEditar?: boolean
+  adendos?: AdendoProntuario[]
 }
 
 // --- Atestado ---
@@ -259,10 +301,11 @@ export interface HistoricoStatusConsulta {
 // --- Prontuário create / update ---
 export interface ProntuarioCadastro {
   consultaId: number
-  anamnese: string
-  diagnostico: string
+  anamnese?: string
+  diagnostico?: string
   cid10?: string
   observacoes?: string
+  rascunho?: boolean
 }
 
 export interface ProntuarioAtualizacao {

@@ -25,11 +25,20 @@ export const prontuariosApi = {
   get: (id: number) =>
     api.get<ProntuarioDetalhamento>(`/prontuarios/${id}`).then(r => r.data),
 
+  getByConsulta: (consultaId: number) =>
+    api.get<ProntuarioDetalhamento>(`/prontuarios/consulta/${consultaId}`).then(r => r.data),
+
   create: (data: ProntuarioCadastro) =>
     api.post<ProntuarioDetalhamento>('/prontuarios', data).then(r => r.data),
 
   update: (data: ProntuarioAtualizacao) =>
     api.put<ProntuarioDetalhamento>('/prontuarios', data).then(r => r.data),
+
+  finalizar: (id: number) =>
+    api.patch<ProntuarioDetalhamento>(`/prontuarios/${id}/finalizar`).then(r => r.data),
+
+  adicionarAdendo: (id: number, conteudo: string) =>
+    api.post<ProntuarioDetalhamento>(`/prontuarios/${id}/adendos`, { conteudo }).then(r => r.data),
 
   remove: (id: number) =>
     api.delete(`/prontuarios/${id}`).then(r => r.data),

@@ -12,6 +12,12 @@ export const canInactivateProntuario = (role?: Role): boolean =>
 export const canReadPatientConvenios = (role?: Role): boolean =>
   role === 'ROLE_FUNCIONARIO' || isAuditorOrGestor(role)
 
+export const canReadClinicalHistory = (role?: Role): boolean =>
+  role === 'ROLE_MEDICO' || isAuditorOrGestor(role)
+
+export const canManageAllergies = (role?: Role): boolean =>
+  role === 'ROLE_MEDICO'
+
 export const canReadPatients = (role?: Role): boolean =>
   role !== 'ROLE_ADMIN'
 

@@ -125,6 +125,7 @@ test.describe.serial('Jornada Clínica Smoke E2E (Usuários, CEP, Disponibilidad
     await patDialog.locator('#email').fill(run.pacienteEmail)
     await patDialog.locator('#telefone').fill('62988883344')
     await patDialog.locator('#cpf').fill(run.pacienteCpf)
+    await patDialog.locator('#dataNascimento').fill('1990-05-15')
 
     await patDialog.locator('#cep').fill('74000000')
     await patDialog.getByRole('button', { name: 'Buscar CEP' }).click()
@@ -139,6 +140,13 @@ test.describe.serial('Jornada Clínica Smoke E2E (Usuários, CEP, Disponibilidad
     await patDialog.getByRole('button', { name: 'Cadastrar' }).click()
     await expect(patDialog).toBeHidden()
     await expect(page.getByText('Paciente cadastrado com sucesso')).toBeVisible()
+
+    // Abre a Ficha Longitudinal do Paciente como ROLE_FUNCIONARIO e valida RBAC/LGPD (sem Histórico Clínico)
+    await page.getByRole('link', { name: run.pacienteNome }).click()
+    await expect(page).toHaveURL(/\/patients\/\d+$/)
+    await expect(page.getByRole('heading', { name: run.pacienteNome })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /Convênios/i })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /Histórico Clínico/i })).toHaveCount(0)
   })
 
   test('4. ROLE_FUNCIONARIO valida bloqueio fora da disponibilidade e agenda consulta em horário válido', async ({ page }) => {
@@ -272,77 +280,78 @@ test.describe.serial('Jornada Clínica Smoke E2E (Usuários, CEP, Disponibilidad
     await expect(medicoApptRow.getByText('Em atendimento')).toBeVisible()
   })
 
-  test('6. ROLE_MEDICO cria, detalha e edita prontuário em 24h, emite prescrição e conclui atendimento', async ({ page }) => {
+  test('6. ROLE_MEDICO usa Workspace de Atendimento (alergia, rascunho, prescrição, atestado, finalização, adendo) e conclui consulta', async ({ page }) => {
     await loginAs(page, run.medicoLogin, run.medicoSenha)
     await expect(page).toHaveURL(/\/$/)
 
     const sidebarNav = page.locator('aside nav')
-    await sidebarNav.getByRole('link', { name: 'Prontuários' }).click()
-    await expect(page).toHaveURL(/\/medical-records$/)
-
-    // Cria prontuário para a consulta agendada
-    await page.getByRole('button', { name: 'Novo Prontuário' }).first().click()
-    const createDialog = page.getByRole('dialog')
-    await createDialog.locator('#consultaId').click()
-    await page.getByRole('option', { name: new RegExp(run.pacienteNome) }).click()
-    await createDialog.locator('#diagnostico').fill('Cefaleia tensional inicial')
-    await createDialog.locator('#cid10').fill('G44.2')
-    await createDialog.locator('#anamnese').fill('Dor frontal bilateral há 2 dias')
-    await createDialog.locator('#observacoes').fill('Hidratação e acompanhamento')
-    await createDialog.getByRole('button', { name: 'Criar Prontuário' }).click()
-
-    await expect(createDialog).toBeHidden()
-    await expect(page.getByText('Prontuário criado com sucesso')).toBeVisible()
-
-    const row = page.getByRole('row').filter({ hasText: run.pacienteNome })
-    await expect(row).toBeVisible()
-
-    // Visualiza detalhes do prontuário
-    await row.getByRole('button', { name: 'Detalhar prontuário' }).click()
-    const detailDialog = page.getByRole('dialog')
-    await expect(detailDialog.getByText('Dor frontal bilateral há 2 dias')).toBeVisible()
-    await expect(detailDialog.getByText('Editável (até 24h)')).toBeVisible()
-    await detailDialog.getByRole('button', { name: 'Fechar' }).click()
-    await expect(detailDialog).toBeHidden()
-
-    // Edita o prontuário dentro da janela de 24h
-    await row.getByRole('button', { name: 'Editar prontuário' }).click()
-    const editDialog = page.getByRole('dialog')
-    await editDialog.locator('#edit-diagnostico').fill('Cefaleia tensional revisada')
-    await editDialog.getByRole('button', { name: 'Salvar Alterações' }).click()
-
-    await expect(editDialog).toBeHidden()
-    await expect(page.getByText('Prontuário atualizado com sucesso')).toBeVisible()
-    await expect(page.getByRole('row').filter({ hasText: 'Cefaleia tensional revisada' })).toBeVisible()
-
-    // Emite prescrição vinculada ao prontuário para gerar trilha de PRESCRICAO na auditoria
-    await sidebarNav.getByRole('link', { name: 'Prescrições' }).click()
-    await expect(page).toHaveURL(/\/prescriptions$/)
-
-    const comboboxes = page.getByRole('combobox')
-    await comboboxes.nth(0).click()
-    await page.getByRole('option', { name: new RegExp(run.pacienteNome) }).click()
-    await comboboxes.nth(1).click()
-    await page.getByRole('option', { name: /Cefaleia tensional revisada/i }).click()
-
-    await page.getByRole('button', { name: 'Nova Prescrição' }).click()
-    const prescDialog = page.getByRole('dialog')
-    await prescDialog.getByPlaceholder('Ex: Amoxicilina').fill('Dipirona')
-    await prescDialog.getByPlaceholder('Ex: 500mg').fill('500mg')
-    await prescDialog.getByPlaceholder('Ex: 1 cápsula a cada 8h').fill('1 comprimido a cada 8h')
-    await prescDialog.getByPlaceholder('Ex: 7 dias').fill('3 dias')
-    await prescDialog.getByRole('button', { name: 'Criar Prescrição' }).click()
-
-    await expect(prescDialog).toBeHidden()
-    await expect(page.getByText('Prescrição criada com sucesso')).toBeVisible()
-
-    // Conclui o atendimento da consulta (EM_ATENDIMENTO -> CONCLUIDA)
     await sidebarNav.getByRole('link', { name: 'Consultas' }).click()
     await expect(page).toHaveURL(/\/appointments$/)
-    const finishRow = page.getByRole('row').filter({ hasText: run.pacienteNome }).filter({ hasText: run.medicoNome })
-    await finishRow.getByRole('button', { name: 'Concluir atendimento' }).click()
-    await expect(page.getByText('Atendimento concluído')).toBeVisible()
-    await expect(finishRow.getByText('Concluída')).toBeVisible()
+
+    const medicoRow = page.getByRole('row').filter({ hasText: run.pacienteNome }).filter({ hasText: run.medicoNome })
+    await expect(medicoRow).toBeVisible()
+    await medicoRow.getByRole('button', { name: 'Abrir atendimento' }).click()
+    await expect(page).toHaveURL(/\/appointments\/\d+\/attend$/)
+    await expect(page.getByRole('heading', { name: new RegExp(run.pacienteNome) })).toBeVisible()
+
+    // 1. Registra alergia GRAVE no banner clínico
+    await page.getByRole('button', { name: /Registrar alergia/i }).click()
+    const alergiaDialog = page.getByRole('dialog')
+    await alergiaDialog.locator('#alergia-substancia').fill('Dipirona')
+    await alergiaDialog.locator('#alergia-gravidade').click()
+    await page.getByRole('option', { name: 'Grave', exact: true }).click()
+    await alergiaDialog.getByRole('button', { name: 'Salvar alerta' }).click()
+    await expect(alergiaDialog).toBeHidden()
+    await expect(page.getByText('Alergia registrada com sucesso')).toBeVisible()
+    await expect(page.getByText('Dipirona')).toBeVisible()
+
+    // 2. Salva prontuário como RASCUNHO parcial (sem diagnóstico ainda)
+    await page.locator('#ws-anamnese').fill('Dor frontal bilateral há 2 dias')
+    await page.getByRole('button', { name: /Salvar rascunho/i }).click()
+    await expect(page.getByText('Rascunho salvo com sucesso')).toBeVisible()
+
+    // 3. Emite prescrição e atestado diretamente no Workspace (liberado em rascunho)
+    await page.getByRole('button', { name: /Nova prescrição/i }).click()
+    const prescDialog = page.getByRole('dialog')
+    await prescDialog.getByPlaceholder('Medicamento *').fill('Paracetamol')
+    await prescDialog.getByPlaceholder('Dosagem * (ex: 500mg)').fill('500mg')
+    await prescDialog.getByPlaceholder('Posologia * (ex: 1 comp 8/8h)').fill('1 comprimido a cada 8h')
+    await prescDialog.getByPlaceholder('Duração * (ex: 7 dias)').fill('3 dias')
+    await prescDialog.getByRole('button', { name: 'Emitir prescrição' }).click()
+    await expect(prescDialog).toBeHidden()
+    await expect(page.getByText('Prescrição emitida com sucesso')).toBeVisible()
+
+    await page.getByRole('tab', { name: /Atestados/i }).click()
+    await page.getByRole('button', { name: /Novo atestado/i }).click()
+    const atestDialog = page.getByRole('dialog')
+    await atestDialog.locator('#ws-atestado-dias').fill('2')
+    await atestDialog.locator('#ws-atestado-obs').fill('Repouso domiciliar')
+    await atestDialog.getByRole('button', { name: 'Emitir atestado' }).click()
+    await expect(atestDialog).toBeHidden()
+    await expect(page.getByText('Atestado emitido com sucesso')).toBeVisible()
+
+    // 4. Preenche diagnóstico e finaliza prontuário
+    await page.locator('#ws-diagnostico').fill('Cefaleia tensional revisada')
+    await page.locator('#ws-cid10').fill('G44.2')
+    await page.locator('#ws-observacoes').fill('Hidratação e acompanhamento')
+    await page.getByRole('button', { name: /Finalizar prontuário/i }).click()
+    await expect(page.getByText('Prontuário finalizado com sucesso')).toBeVisible()
+
+    // 5. Adiciona adendo imutável
+    await page.locator('#ws-adendo').fill('Evolução complementar: orientado retorno em 7 dias.')
+    await page.getByRole('button', { name: /Adicionar adendo/i }).click()
+    await expect(page.getByText('Adendo registrado com sucesso')).toBeVisible()
+    await expect(page.getByText('Evolução complementar: orientado retorno em 7 dias.')).toBeVisible()
+
+    // 6. Conclui a consulta no próprio workspace
+    await page.getByRole('button', { name: /Concluir consulta/i }).click()
+    await expect(page.getByText('Consulta concluída com sucesso')).toBeVisible()
+
+    // 7. Abre a Ficha do Paciente e valida alergia + aba Histórico Clínico visíveis para ROLE_MEDICO
+    await page.getByRole('link', { name: /Ficha do Paciente/i }).click()
+    await expect(page).toHaveURL(/\/patients\/\d+$/)
+    await expect(page.getByText('Dipirona')).toBeVisible()
+    await expect(page.getByRole('tab', { name: /Histórico Clínico/i })).toBeVisible()
   })
 
   test('7. ROLE_ADMIN cria ROLE_AUDITOR que audita prontuário/prescrição e inativa prontuário', async ({ page }) => {

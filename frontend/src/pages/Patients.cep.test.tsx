@@ -119,7 +119,7 @@ describe('Patients - Integração CEP', () => {
     await userEvent.type(modal.getByLabelText(/nome/i), 'Carlos Silva');
     await userEvent.type(modal.getByLabelText(/e-mail/i), 'carlos@silva.com');
     await userEvent.type(modal.getByLabelText(/telefone/i), '62999998888');
-    await userEvent.type(modal.getByLabelText(/cpf/i), '12345678901');
+    await userEvent.type(modal.getByLabelText(/cpf/i), '52998224725');
 
     await userEvent.type(modal.getByLabelText(/cep/i), '74000000');
     await userEvent.type(modal.getByLabelText(/^uf/i), 'GO');
@@ -135,7 +135,7 @@ describe('Patients - Integração CEP', () => {
       expect(pacientesApiMock.create).toHaveBeenCalledWith(
         expect.objectContaining({
           nome: 'Carlos Silva',
-          cpf: '12345678901',
+          cpf: '52998224725',
           endereco: expect.objectContaining({
             cep: '74000000',
             logradouro: 'Rua 10',

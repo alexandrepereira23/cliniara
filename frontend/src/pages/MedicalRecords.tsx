@@ -56,9 +56,12 @@ export default function MedicalRecords() {
   });
   const [saving, setSaving] = useState(false);
 
-  // Modal detalhar
+  // Modal detalhar + adendos
   const [detail, setDetail] = useState<ProntuarioDetalhamento | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [adendoInput, setAdendoInput] = useState('');
+  const [savingAdendo, setSavingAdendo] = useState(false);
+  const [finalizingDetail, setFinalizingDetail] = useState(false);
 
   // Modal editar (janela de 24h)
   const [editingRecord, setEditingRecord] = useState<ProntuarioDetalhamento | null>(null);
@@ -148,7 +151,7 @@ export default function MedicalRecords() {
   };
 
   const handleOpenEdit = async (record: ProntuarioListagem) => {
-    if (!isWithinEditWindow(record.dataRegistro)) {
+    if (record.status !== 'RASCUNHO' && !isWithinEditWindow(record.dataRegistro)) {
       toast.error('Prontuário não pode ser editado após 24 horas do registro');
       return;
     }
@@ -242,6 +245,7 @@ export default function MedicalRecords() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Paciente</TableHead>
+                    <TableHead>Status</TableHead>
                     <TableHead>Diagnóstico</TableHead>
                     <TableHead>Data do Registro</TableHead>
                     <TableHead>Consulta #</TableHead>
@@ -250,12 +254,17 @@ export default function MedicalRecords() {
                 </TableHeader>
                 <TableBody>
                   {filtered.map(record => {
-                    const editable = isWithinEditWindow(record.dataRegistro);
+                    const editable = record.status === 'RASCUNHO' || isWithinEditWindow(record.dataRegistro);
                     return (
                       <TableRow key={record.id}>
                         <TableCell className="font-medium">{record.nomePaciente}</TableCell>
+                        <TableCell>
+                          <Badge variant={record.status === 'RASCUNHO' ? 'warning' : 'success'}>
+                            {record.status === 'RASCUNHO' ? 'Rascunho' : 'Finalizado'}
+                          </Badge>
+                        </TableCell>
                         <TableCell className="text-sm text-muted-foreground max-w-xs truncate">
-                          {record.diagnostico}
+                          {record.diagnostico || 'Em preenchimento'}
                         </TableCell>
                         <TableCell>{formatDate(record.dataRegistro)}</TableCell>
                         <TableCell className="text-sm text-muted-foreground">#{record.consultaId}</TableCell>
@@ -473,8 +482,86 @@ export default function MedicalRecords() {
                 </p>
               </div>
 
+              {detail.status !== 'RASCUNHO' && (
+                <div className="space-y-2 border-t pt-3">
+                  <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                    Adendos Imutáveis ({detail.adendos?.length ?? 0})
+                  </p>
+                  {detail.adendos && detail.adendos.length > 0 ? (
+                    <div className="space-y-2">
+                      {detail.adendos.map(ad => (
+                        <div key={ad.id} className="rounded-md border border-border bg-muted/20 p-3">
+                          <p className="text-xs text-muted-foreground mb-1">
+                            {ad.nomeMedico} · {formatDate(ad.criadoEm)}
+                          </p>
+                          <p className="whitespace-pre-wrap text-foreground">{ad.conteudo}</p>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Nenhum adendo registrado.</p>
+                  )}
+
+                  {isMedico && (
+                    <div className="space-y-2 pt-2">
+                      <textarea
+                        rows={2}
+                        value={adendoInput}
+                        onChange={e => setAdendoInput(e.target.value)}
+                        placeholder="Adicionar adendo imutável ao prontuário..."
+                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm resize-none"
+                      />
+                      <div className="flex justify-end">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={savingAdendo || !adendoInput.trim()}
+                          onClick={async () => {
+                            if (!detail || !adendoInput.trim()) return;
+                            setSavingAdendo(true);
+                            try {
+                              const updated = await prontuariosApi.adicionarAdendo(detail.id, adendoInput.trim());
+                              setDetail(updated);
+                              setAdendoInput('');
+                              toast.success('Adendo registrado com sucesso');
+                            } catch (err) {
+                              toast.error(extractApiError(err, 'Erro ao adicionar adendo'));
+                            } finally {
+                              setSavingAdendo(false);
+                            }
+                          }}
+                        >
+                          {savingAdendo ? 'Registrando...' : 'Adicionar adendo'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <div className="flex justify-end gap-3 pt-2 border-t">
-                {isMedico && isWithinEditWindow(detail.dataRegistro) && (
+                {isMedico && detail.status === 'RASCUNHO' && (
+                  <Button
+                    disabled={finalizingDetail}
+                    onClick={async () => {
+                      if (!detail) return;
+                      setFinalizingDetail(true);
+                      try {
+                        const finalized = await prontuariosApi.finalizar(detail.id);
+                        setDetail(finalized);
+                        toast.success('Prontuário finalizado com sucesso');
+                        fetchRecords(page, debouncedSearch);
+                      } catch (err) {
+                        toast.error(extractApiError(err, 'Erro ao finalizar prontuário'));
+                      } finally {
+                        setFinalizingDetail(false);
+                      }
+                    }}
+                  >
+                    {finalizingDetail ? 'Finalizando...' : 'Finalizar prontuário'}
+                  </Button>
+                )}
+                {isMedico && (detail.status === 'RASCUNHO' || detail.podeEditar !== false && isWithinEditWindow(detail.finalizadoEm ?? detail.dataRegistro)) && (
                   <Button
                     variant="secondary"
                     onClick={() => {

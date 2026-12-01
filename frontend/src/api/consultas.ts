@@ -33,6 +33,9 @@ export interface AgendaPeriodoFilters {
 }
 
 export const consultasApi = {
+  getById: (id: number) =>
+    api.get<ConsultaListagem>(`/consultas/${id}`).then(r => r.data),
+
   list: (page = 0, size = 10, filters?: ConsultaListFilters) =>
     api
       .get<Page<ConsultaListagem>>('/consultas', {

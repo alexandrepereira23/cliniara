@@ -53,9 +53,11 @@ import {
   Loader2,
   LogIn,
   Play,
+  Stethoscope,
   UserX,
   XCircle,
 } from 'lucide-react';
+import { Link } from 'wouter';
 import { toast } from 'sonner';
 import { consultasApi, type ConsultaListFilters } from '@/api/consultas';
 import { medicosApi } from '@/api/medicos';
@@ -1048,6 +1050,18 @@ export default function Appointments() {
                               >
                                 <LogIn className="h-4 w-4 text-amber-600" />
                               </Button>
+                            )}
+                            {isMedico && (apt.status === 'CHECK_IN' || apt.status === 'EM_ATENDIMENTO' || apt.status === 'CONCLUIDA') && (
+                              <Link href={`/appointments/${apt.id}/attend`}>
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  aria-label="Abrir atendimento"
+                                  title="Abrir workspace de atendimento"
+                                >
+                                  <Stethoscope className="h-4 w-4 text-primary" />
+                                </Button>
+                              </Link>
                             )}
                             {canStart && (
                               <Button
