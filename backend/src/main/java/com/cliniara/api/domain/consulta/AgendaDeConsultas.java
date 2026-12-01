@@ -1,5 +1,6 @@
 package com.cliniara.api.domain.consulta;
 
+import com.cliniara.api.domain.agenda.BloqueioAgendaRepository;
 import com.cliniara.api.domain.convenio.Convenio;
 import com.cliniara.api.domain.convenio.ConvenioRepository;
 import com.cliniara.api.domain.convenio.TipoConvenio;
@@ -19,11 +20,15 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.Objects;
 import java.util.Optional;
 
 @Service
 public class AgendaDeConsultas {
+
+    private static final LocalTime ABERTURA_CLINICA = LocalTime.of(7, 0);
+    private static final LocalTime FECHAMENTO_CLINICA = LocalTime.of(19, 0);
 
     private final ConsultaRepository consultaRepository;
     private final MedicoRepository medicoRepository;
@@ -33,6 +38,7 @@ public class AgendaDeConsultas {
     private final MedicoConvenioRepository medicoConvenioRepository;
     private final ConvenioPacienteRepository convenioPacienteRepository;
     private final HistoricoStatusConsultaRepository historicoStatusRepository;
+    private final BloqueioAgendaRepository bloqueioAgendaRepository;
 
     public AgendaDeConsultas(ConsultaRepository consultaRepository,
                              MedicoRepository medicoRepository,
@@ -41,7 +47,8 @@ public class AgendaDeConsultas {
                              ConvenioRepository convenioRepository,
                              MedicoConvenioRepository medicoConvenioRepository,
                              ConvenioPacienteRepository convenioPacienteRepository,
-                             HistoricoStatusConsultaRepository historicoStatusRepository) {
+                             HistoricoStatusConsultaRepository historicoStatusRepository,
+                             BloqueioAgendaRepository bloqueioAgendaRepository) {
         this.consultaRepository = consultaRepository;
         this.medicoRepository = medicoRepository;
         this.pacienteRepository = pacienteRepository;
@@ -50,6 +57,7 @@ public class AgendaDeConsultas {
         this.medicoConvenioRepository = medicoConvenioRepository;
         this.convenioPacienteRepository = convenioPacienteRepository;
         this.historicoStatusRepository = historicoStatusRepository;
+        this.bloqueioAgendaRepository = bloqueioAgendaRepository;
     }
 
     public DadosDetalhamentoConsulta agendar(DadosAgendamentoConsulta dados) {
@@ -58,26 +66,23 @@ public class AgendaDeConsultas {
 
     public DadosDetalhamentoConsulta agendar(DadosAgendamentoConsulta dados, Usuario usuario) {
 
-        // 1. Validações de Pré-Requisitos (Inatividade, Existência)
-        var paciente = pacienteRepository.findById(dados.idPaciente());
-        if (paciente.isEmpty() || !paciente.get().isAtivo()) {
-            throw new ValidacaoException("Paciente não existe ou está inativo no sistema!");
-        }
-
+        // 1. Lock pessimista do médico (quando especificado) antes de abrir snapshot de conflitos no MySQL InnoDB
         Medico medico = null;
         if (dados.idMedico() != null) {
-            var medicoOptional = medicoRepository.findById(dados.idMedico());
+            var medicoOptional = medicoRepository.findByIdComBloqueio(dados.idMedico());
             if (medicoOptional.isEmpty() || !medicoOptional.get().isAtivo()) {
                 throw new ValidacaoException("Médico não existe ou está inativo no sistema!");
             }
             medico = medicoOptional.get();
         }
 
-        // 2. Validações de Regras de Negócio
-        var prioridade = dados.prioridade() != null ? dados.prioridade() : PrioridadeConsulta.ROTINA;
-        validarHorarioFuncionamento(dados.data());
-        validarAntecedenciaMinima(dados.data(), prioridade);
+        // 2. Validação de existência/atividade do paciente
+        var paciente = pacienteRepository.findById(dados.idPaciente());
+        if (paciente.isEmpty() || !paciente.get().isAtivo()) {
+            throw new ValidacaoException("Paciente não existe ou está inativo no sistema!");
+        }
 
+        // 3. Retorno (se houver) e resolução do médico de origem com lock pessimista
         Consulta consultaOrigem = null;
         if (dados.consultaOrigemId() != null) {
             consultaOrigem = validarRetorno(dados.consultaOrigemId(), dados.idPaciente(), dados.idMedico(), dados.data());
@@ -86,31 +91,49 @@ public class AgendaDeConsultas {
                 if (medicoOrigem == null || !medicoOrigem.isAtivo()) {
                     throw new ValidacaoException("O médico da consulta original está inativo no sistema!");
                 }
-                medico = medicoOrigem;
+                medico = medicoRepository.findByIdComBloqueio(medicoOrigem.getId())
+                        .filter(Medico::isAtivo)
+                        .orElseThrow(() -> new ValidacaoException("O médico da consulta original está inativo no sistema!"));
             }
-        } else {
-            validarPacienteComOutraConsultaNoDia(dados.idPaciente(), dados.data());
         }
 
-        // Escolhe o médico (se não foi informado e não é retorno, será aleatório)
+        // 4. Duração efetiva e validações temporais
+        int duracaoMinutos = resolverDuracao(dados.duracaoMinutos(), medico);
+        LocalDateTime dataHoraInicio = dados.data();
+        LocalDateTime dataHoraFim = dataHoraInicio.plusMinutes(duracaoMinutos);
+
+        var prioridade = dados.prioridade() != null ? dados.prioridade() : PrioridadeConsulta.ROTINA;
+        validarHorarioFuncionamento(dataHoraInicio, dataHoraFim);
+        validarAntecedenciaMinima(dataHoraInicio, prioridade);
+        validarPacienteComConflitoNoIntervalo(dados.idPaciente(), dataHoraInicio, dataHoraFim);
+
+        // 5. Escolha automática do médico ou validação de disponibilidade/bloqueios/conflito do médico escolhido
         if (medico == null) {
-            medico = escolherMedicoAleatorio(dados.data());
+            Medico candidato = escolherMedicoAleatorio(dataHoraInicio, dataHoraFim, dados.convenioId());
+            if (candidato != null) {
+                medico = medicoRepository.findByIdComBloqueio(candidato.getId())
+                        .filter(Medico::isAtivo)
+                        .orElse(null);
+            }
+            if (medico == null) {
+                throw new ValidacaoException("Não existe médico disponível na data e horário informados!");
+            }
+            validarDisponibilidadeMedico(medico.getId(), dataHoraInicio, dataHoraFim);
+            validarBloqueioAgenda(medico.getId(), dataHoraInicio, dataHoraFim);
+            validarMedicoOcupado(medico.getId(), dataHoraInicio, dataHoraFim);
         } else {
-            validarDisponibilidadeMedico(medico.getId(), dados.data());
-            validarMedicoOcupado(medico.getId(), dados.data());
+            validarDisponibilidadeMedico(medico.getId(), dataHoraInicio, dataHoraFim);
+            validarBloqueioAgenda(medico.getId(), dataHoraInicio, dataHoraFim);
+            validarMedicoOcupado(medico.getId(), dataHoraInicio, dataHoraFim);
         }
 
-        if (medico == null) {
-            throw new ValidacaoException("Não existe médico disponível na data e horário informados!");
-        }
-
-        // 3. Persistência e elegibilidade de convênio
+        // 6. Persistência e elegibilidade de convênio
         var consulta = consultaOrigem != null
-                ? new Consulta(medico, paciente.get(), dados.data(), prioridade, consultaOrigem)
-                : new Consulta(medico, paciente.get(), dados.data(), prioridade);
+                ? new Consulta(medico, paciente.get(), dataHoraInicio, prioridade, consultaOrigem, duracaoMinutos)
+                : new Consulta(medico, paciente.get(), dataHoraInicio, prioridade, duracaoMinutos);
 
         if (dados.convenioId() != null) {
-            Convenio convenio = validarConvenio(dados.convenioId(), medico.getId(), dados.idPaciente(), dados.data());
+            Convenio convenio = validarConvenio(dados.convenioId(), medico.getId(), dados.idPaciente(), dataHoraInicio);
             consulta.setConvenio(convenio);
         }
 
@@ -121,7 +144,7 @@ public class AgendaDeConsultas {
                 : "Consulta agendada";
         registrarHistorico(consulta, null, StatusConsulta.AGENDADA, usuario, motivoInicial);
 
-        // 4. Retorno
+        // 7. Retorno
         return new DadosDetalhamentoConsulta(consulta);
     }
 
@@ -193,17 +216,23 @@ public class AgendaDeConsultas {
         }
 
         Long medicoDestinoId = dados.idMedico() != null ? dados.idMedico() : consultaAtual.getMedico().getId();
-        var medicoDestino = medicoRepository.findById(medicoDestinoId)
+        var medicoDestino = medicoRepository.findByIdComBloqueio(medicoDestinoId)
                 .filter(Medico::isAtivo)
                 .orElseThrow(() -> new ValidacaoException("Médico não existe ou está inativo no sistema!"));
 
+        int duracaoMinutos = dados.duracaoMinutos() != null
+                ? resolverDuracao(dados.duracaoMinutos(), medicoDestino)
+                : consultaAtual.getDuracaoMinutosEfetiva();
+
         if (Objects.equals(medicoDestino.getId(), consultaAtual.getMedico().getId())
-                && Objects.equals(dados.novaData(), consultaAtual.getDataHora())) {
+                && Objects.equals(dados.novaData(), consultaAtual.getDataHora())
+                && duracaoMinutos == consultaAtual.getDuracaoMinutosEfetiva()) {
             throw new ValidacaoException("A nova data/horário ou médico deve ser diferente do agendamento atual.");
         }
 
+        LocalDateTime novaDataFim = dados.novaData().plusMinutes(duracaoMinutos);
         var prioridade = consultaAtual.getPrioridade() != null ? consultaAtual.getPrioridade() : PrioridadeConsulta.ROTINA;
-        validarHorarioFuncionamento(dados.novaData());
+        validarHorarioFuncionamento(dados.novaData(), novaDataFim);
         validarAntecedenciaMinima(dados.novaData(), prioridade);
 
         var statusAnterior = consultaAtual.getStatus();
@@ -213,16 +242,16 @@ public class AgendaDeConsultas {
         Consulta consultaOrigem = consultaAtual.getConsultaOrigem();
         if (consultaOrigem != null) {
             validarRetorno(consultaOrigem.getId(), paciente.getId(), medicoDestino.getId(), dados.novaData());
-        } else {
-            validarPacienteComOutraConsultaNoDia(paciente.getId(), dados.novaData());
         }
+        validarPacienteComConflitoNoIntervalo(paciente.getId(), dados.novaData(), novaDataFim);
 
-        validarDisponibilidadeMedico(medicoDestino.getId(), dados.novaData());
-        validarMedicoOcupado(medicoDestino.getId(), dados.novaData());
+        validarDisponibilidadeMedico(medicoDestino.getId(), dados.novaData(), novaDataFim);
+        validarBloqueioAgenda(medicoDestino.getId(), dados.novaData(), novaDataFim);
+        validarMedicoOcupado(medicoDestino.getId(), dados.novaData(), novaDataFim);
 
         var novaConsulta = consultaOrigem != null
-                ? new Consulta(medicoDestino, paciente, dados.novaData(), prioridade, consultaOrigem)
-                : new Consulta(medicoDestino, paciente, dados.novaData(), prioridade);
+                ? new Consulta(medicoDestino, paciente, dados.novaData(), prioridade, consultaOrigem, duracaoMinutos)
+                : new Consulta(medicoDestino, paciente, dados.novaData(), prioridade, duracaoMinutos);
         novaConsulta.setConsultaReagendadaDe(consultaAtual);
 
         if (consultaAtual.getConvenio() != null) {
@@ -350,16 +379,29 @@ public class AgendaDeConsultas {
         return convenio;
     }
 
-    private void validarHorarioFuncionamento(LocalDateTime data) {
-        var diaDaSemana = data.getDayOfWeek();
-        var hora = data.getHour();
+    private int resolverDuracao(Integer duracaoInformada, Medico medico) {
+        int duracao = duracaoInformada != null
+                ? duracaoInformada
+                : (medico != null ? medico.getDuracaoConsultaMinutosEfetiva() : 30);
+        if (duracao < 15 || duracao > 120) {
+            throw new ValidacaoException("A duração da consulta deve estar entre 15 e 120 minutos.");
+        }
+        return duracao;
+    }
+
+    private void validarHorarioFuncionamento(LocalDateTime inicio, LocalDateTime fim) {
+        var diaDaSemana = inicio.getDayOfWeek();
 
         if (diaDaSemana == DayOfWeek.SUNDAY) {
             throw new ValidacaoException("Clínica não funciona aos domingos.");
         }
 
-        if (hora < 7 || hora >= 19) {
+        if (inicio.toLocalTime().isBefore(ABERTURA_CLINICA) || !inicio.toLocalTime().isBefore(FECHAMENTO_CLINICA)) {
             throw new ValidacaoException("Horário de agendamento fora do funcionamento da clínica.");
+        }
+
+        if (!fim.toLocalDate().equals(inicio.toLocalDate()) || fim.toLocalTime().isAfter(FECHAMENTO_CLINICA)) {
+            throw new ValidacaoException("O horário de término da consulta excede o funcionamento da clínica (19:00).");
         }
     }
 
@@ -375,29 +417,34 @@ public class AgendaDeConsultas {
         }
     }
 
-    private void validarPacienteComOutraConsultaNoDia(Long idPaciente, LocalDateTime data) {
-        var primeiroHorario = data.withHour(7).withMinute(0);
-        var ultimoHorario = data.withHour(19).withMinute(0);
-
-        if (consultaRepository.existsByPacienteIdAndDataHoraBetweenAndAtivoTrue(idPaciente, primeiroHorario, ultimoHorario)) {
-            throw new ValidacaoException("Paciente já possui uma consulta agendada neste dia.");
+    private void validarPacienteComConflitoNoIntervalo(Long idPaciente, LocalDateTime inicio, LocalDateTime fim) {
+        var conflitos = consultaRepository.findConflitosIntervaloPacienteComBloqueio(idPaciente, inicio, fim);
+        if (!conflitos.isEmpty()) {
+            throw new ValidacaoException("Paciente já possui outra consulta ativa sobreposta neste horário.");
         }
     }
 
-    private void validarMedicoOcupado(Long idMedico, LocalDateTime dataHora) {
-        if (consultaRepository.existsByMedicoIdAndDataHoraAndAtivoTrue(idMedico, dataHora)) {
-            throw new ValidacaoException("Médico já possui outra consulta ATIVA agendada neste horário.");
+    private void validarMedicoOcupado(Long idMedico, LocalDateTime inicio, LocalDateTime fim) {
+        var conflitos = consultaRepository.findConflitosIntervaloMedicoComBloqueio(idMedico, inicio, fim);
+        if (!conflitos.isEmpty()) {
+            throw new ValidacaoException("Médico já possui outra consulta ATIVA sobreposta neste intervalo.");
         }
     }
 
-    private void validarDisponibilidadeMedico(long medicoId, LocalDateTime dataHora) {
-        var diaSemana = dataHora.getDayOfWeek();
-        var hora = dataHora.toLocalTime();
+    private void validarBloqueioAgenda(Long medicoId, LocalDateTime inicio, LocalDateTime fim) {
+        if (bloqueioAgendaRepository != null
+                && bloqueioAgendaRepository.existsBloqueioAtivoNoIntervalo(medicoId, inicio, fim)) {
+            throw new ValidacaoException("Existe um bloqueio de agenda ou feriado cadastrado para este período.");
+        }
+    }
+
+    private void validarDisponibilidadeMedico(long medicoId, LocalDateTime inicio, LocalDateTime fim) {
+        var diaSemana = inicio.getDayOfWeek();
         boolean temDisponibilidade = disponibilidadeRepository
-                .existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanAndAtivoTrue(
-                        medicoId, diaSemana, hora, hora);
+                .existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanEqualAndAtivoTrue(
+                        medicoId, diaSemana, inicio.toLocalTime(), fim.toLocalTime());
         if (!temDisponibilidade) {
-            throw new ValidacaoException("Médico não possui disponibilidade cadastrada no dia/horário solicitado.");
+            throw new ValidacaoException("Médico não possui disponibilidade cadastrada para todo o intervalo solicitado.");
         }
     }
 
@@ -432,11 +479,10 @@ public class AgendaDeConsultas {
         return origem;
     }
 
-    private Medico escolherMedicoAleatorio(LocalDateTime data) {
-        var diaSemana = data.getDayOfWeek().name();
-        var hora = data.toLocalTime();
-        Optional<Medico> medicoOptional = medicoRepository.escolherMedicoAleatorioLivreNaData(
-                data, diaSemana, hora);
+    private Medico escolherMedicoAleatorio(LocalDateTime inicio, LocalDateTime fim, Long convenioId) {
+        var diaSemana = inicio.getDayOfWeek().name();
+        Optional<Medico> medicoOptional = medicoRepository.escolherMedicoAleatorioLivreNoIntervalo(
+                inicio, fim, diaSemana, inicio.toLocalTime(), fim.toLocalTime(), convenioId);
         return medicoOptional.orElse(null);
     }
 }

@@ -43,19 +43,53 @@ public class ConsultaController {
 
     @GetMapping
     @PreAuthorize("hasAnyRole('ROLE_FUNCIONARIO', 'ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
-    @Operation(summary = "Listar consultas", description = "Lista consultas paginadas com filtros opcionais por busca textual, status, médico e período")
+    @Operation(summary = "Listar consultas", description = "Lista consultas paginadas com filtros opcionais por busca textual, status, médico, especialidade, paciente e período")
     public ResponseEntity<Page<DadosListagemConsulta>> listar(
             @ParameterObject @PageableDefault(size = 10, sort = {"dataHora"}) Pageable paginacao,
             @RequestParam(required = false) StatusConsulta status,
             @RequestParam(defaultValue = "false") boolean incluirEncerradas,
             @RequestParam(required = false) String q,
             @RequestParam(required = false) Long medicoId,
+            @RequestParam(required = false) Long especialidadeId,
+            @RequestParam(required = false) Long pacienteId,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataInicio,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataFim,
             @AuthenticationPrincipal Usuario usuario
     ) {
-        var page = consultaService.listar(paginacao, usuario, status, incluirEncerradas, q, medicoId, dataInicio, dataFim);
+        var page = (especialidadeId == null && pacienteId == null)
+                ? consultaService.listar(paginacao, usuario, status, incluirEncerradas, q, medicoId, dataInicio, dataFim)
+                : consultaService.listar(paginacao, usuario, status, incluirEncerradas, q, medicoId, especialidadeId, pacienteId, dataInicio, dataFim);
         return ResponseEntity.ok(page);
+    }
+
+    @GetMapping("/horarios-disponiveis")
+    @PreAuthorize("hasAnyRole('ROLE_FUNCIONARIO', 'ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
+    @Operation(summary = "Horários disponíveis do médico no dia", description = "Calcula os slots de atendimento livres, ocupados e bloqueados de um médico em uma data")
+    public ResponseEntity<DadosHorariosDisponiveisDia> listarHorariosDisponiveis(
+            @RequestParam Long medicoId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate data,
+            @RequestParam(required = false) Integer duracaoMinutos,
+            @RequestParam(required = false) Long consultaIgnoradaId
+    ) {
+        return ResponseEntity.ok(
+                consultaService.consultarHorariosDisponiveis(medicoId, data, duracaoMinutos, consultaIgnoradaId)
+        );
+    }
+
+    @GetMapping("/agenda")
+    @PreAuthorize("hasAnyRole('ROLE_FUNCIONARIO', 'ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR')")
+    @Operation(summary = "Agenda operacional por período (diária ou semanal)", description = "Retorna consultas ordenadas e bloqueios ativos para períodos de até 14 dias")
+    public ResponseEntity<DadosAgendaPeriodo> consultarAgendaPeriodo(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataInicio,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataFim,
+            @RequestParam(required = false) Long medicoId,
+            @RequestParam(required = false) Long especialidadeId,
+            @RequestParam(defaultValue = "false") boolean incluirEncerradas,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return ResponseEntity.ok(
+                consultaService.consultarAgendaPeriodo(dataInicio, dataFim, medicoId, especialidadeId, incluirEncerradas, usuario)
+        );
     }
 
     @GetMapping("/{id}/historico")

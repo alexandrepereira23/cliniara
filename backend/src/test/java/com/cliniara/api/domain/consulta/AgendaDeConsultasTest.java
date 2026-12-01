@@ -1,5 +1,6 @@
 package com.cliniara.api.domain.consulta;
 
+import com.cliniara.api.domain.agenda.BloqueioAgendaRepository;
 import com.cliniara.api.domain.convenio.Convenio;
 import com.cliniara.api.domain.convenio.ConvenioRepository;
 import com.cliniara.api.domain.convenio.TipoConvenio;
@@ -29,6 +30,7 @@ import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.TemporalAdjusters;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -49,6 +51,7 @@ class AgendaDeConsultasTest {
     @Mock MedicoConvenioRepository medicoConvenioRepository;
     @Mock ConvenioPacienteRepository convenioPacienteRepository;
     @Mock HistoricoStatusConsultaRepository historicoStatusRepository;
+    @Mock BloqueioAgendaRepository bloqueioAgendaRepository;
 
     @InjectMocks AgendaDeConsultas agenda;
 
@@ -65,6 +68,7 @@ class AgendaDeConsultasTest {
         var m = mock(Medico.class);
         when(m.getId()).thenReturn(1L);
         when(m.isAtivo()).thenReturn(true);
+        when(m.getDuracaoConsultaMinutosEfetiva()).thenReturn(30);
         return m;
     }
 
@@ -78,14 +82,17 @@ class AgendaDeConsultasTest {
     private void configurarCenarioFeliz(Medico medico, Paciente paciente, LocalDateTime data) {
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
         when(medicoRepository.findById(1L)).thenReturn(Optional.of(medico));
-        when(consultaRepository.existsByPacienteIdAndDataHoraBetweenAndAtivoTrue(anyLong(), any(), any()))
-                .thenReturn(false);
+        when(medicoRepository.findByIdComBloqueio(1L)).thenReturn(Optional.of(medico));
+        when(consultaRepository.findConflitosIntervaloPacienteComBloqueio(anyLong(), any(), any()))
+                .thenReturn(List.of());
         when(disponibilidadeRepository
-                .existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanAndAtivoTrue(
+                .existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanEqualAndAtivoTrue(
                         anyLong(), any(), any(), any()))
                 .thenReturn(true);
-        when(consultaRepository.existsByMedicoIdAndDataHoraAndAtivoTrue(anyLong(), any()))
+        when(bloqueioAgendaRepository.existsBloqueioAtivoNoIntervalo(anyLong(), any(), any()))
                 .thenReturn(false);
+        when(consultaRepository.findConflitosIntervaloMedicoComBloqueio(anyLong(), any(), any()))
+                .thenReturn(List.of());
     }
 
     // ── testes de agendamento ─────────────────────────────────────────────────
@@ -93,6 +100,8 @@ class AgendaDeConsultasTest {
     @Test
     @DisplayName("deve lançar exceção quando paciente está inativo")
     void deveLancarExcecaoQuandoPacienteInativo() {
+        var medico = medicoAtivo();
+        when(medicoRepository.findByIdComBloqueio(1L)).thenReturn(Optional.of(medico));
         var paciente = mock(Paciente.class);
         when(paciente.isAtivo()).thenReturn(false);
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
@@ -107,6 +116,8 @@ class AgendaDeConsultasTest {
     @Test
     @DisplayName("deve lançar exceção quando paciente não existe")
     void deveLancarExcecaoQuandoPacienteNaoExiste() {
+        var medico = medicoAtivo();
+        when(medicoRepository.findByIdComBloqueio(1L)).thenReturn(Optional.of(medico));
         when(pacienteRepository.findById(1L)).thenReturn(Optional.empty());
 
         var dados = new DadosAgendamentoConsulta(1L, 1L, dataValida(), PrioridadeConsulta.ROTINA, null, null);
@@ -123,7 +134,7 @@ class AgendaDeConsultasTest {
 
         var medico = mock(Medico.class);
         when(medico.isAtivo()).thenReturn(false);
-        when(medicoRepository.findById(1L)).thenReturn(Optional.of(medico));
+        when(medicoRepository.findByIdComBloqueio(1L)).thenReturn(Optional.of(medico));
 
         var dados = new DadosAgendamentoConsulta(1L, 1L, dataValida(), PrioridadeConsulta.ROTINA, null, null);
 
@@ -222,37 +233,87 @@ class AgendaDeConsultasTest {
     }
 
     @Test
-    @DisplayName("deve lançar exceção quando paciente já tem consulta no dia")
+    @DisplayName("deve lançar exceção quando paciente já possui consulta sobreposta no intervalo")
     void deveLancarExcecaoQuandoPacienteJaTemConsultaNoDia() {
         var paciente = pacienteAtivo();
         var medico = medicoAtivo();
         var data = dataValida();
 
         when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
-        when(medicoRepository.findById(1L)).thenReturn(Optional.of(medico));
-        when(consultaRepository.existsByPacienteIdAndDataHoraBetweenAndAtivoTrue(anyLong(), any(), any()))
+        when(medicoRepository.findByIdComBloqueio(1L)).thenReturn(Optional.of(medico));
+        when(consultaRepository.findConflitosIntervaloPacienteComBloqueio(anyLong(), any(), any()))
+                .thenReturn(List.of(mock(Consulta.class)));
+
+        var dados = new DadosAgendamentoConsulta(1L, 1L, data, PrioridadeConsulta.ROTINA, null, null);
+
+        assertThatThrownBy(() -> agenda.agendar(dados))
+                .isInstanceOf(ValidacaoException.class)
+                .hasMessageContaining("sobreposta");
+    }
+
+    @Test
+    @DisplayName("deve rejeitar agendamento quando horário de término exceder 19h")
+    void deveRejeitarQuandoTerminoExceder19h() {
+        var paciente = pacienteAtivo();
+        var medico = medicoAtivo();
+        var data = dataValida().withHour(18).withMinute(30);
+
+        configurarCenarioFeliz(medico, paciente, data);
+
+        var dados = new DadosAgendamentoConsulta(1L, 1L, data, PrioridadeConsulta.ROTINA, null, null, 45);
+
+        assertThatThrownBy(() -> agenda.agendar(dados))
+                .isInstanceOf(ValidacaoException.class)
+                .hasMessageContaining("19:00");
+    }
+
+    @Test
+    @DisplayName("deve rejeitar agendamento quando houver bloqueio de agenda ou feriado no período")
+    void deveRejeitarQuandoHouverBloqueioNoPeriodo() {
+        var paciente = pacienteAtivo();
+        var medico = medicoAtivo();
+        var data = dataValida();
+
+        configurarCenarioFeliz(medico, paciente, data);
+        when(bloqueioAgendaRepository.existsBloqueioAtivoNoIntervalo(eq(1L), eq(data), eq(data.plusMinutes(30))))
                 .thenReturn(true);
 
         var dados = new DadosAgendamentoConsulta(1L, 1L, data, PrioridadeConsulta.ROTINA, null, null);
 
         assertThatThrownBy(() -> agenda.agendar(dados))
                 .isInstanceOf(ValidacaoException.class)
-                .hasMessageContaining("consulta agendada");
+                .hasMessageContaining("bloqueio de agenda");
     }
 
     @Test
-    @DisplayName("deve lançar exceção quando médico não tem disponibilidade no horário")
+    @DisplayName("deve aplicar duração padrão do médico e permitir override opcional no agendamento")
+    void deveAplicarDuracaoPadraoDoMedicoEOverride() {
+        var paciente = pacienteAtivo();
+        var medico = medicoAtivo();
+        when(medico.getDuracaoConsultaMinutosEfetiva()).thenReturn(45);
+        var data = dataValida();
+
+        configurarCenarioFeliz(medico, paciente, data);
+
+        var padrao = agenda.agendar(new DadosAgendamentoConsulta(1L, 1L, data, PrioridadeConsulta.ROTINA, null, null));
+        assertThat(padrao.duracaoMinutos()).isEqualTo(45);
+        assertThat(padrao.dataHoraFim()).isEqualTo(data.plusMinutes(45));
+
+        var custom = agenda.agendar(new DadosAgendamentoConsulta(1L, 1L, data, PrioridadeConsulta.ROTINA, null, null, 60));
+        assertThat(custom.duracaoMinutos()).isEqualTo(60);
+        assertThat(custom.dataHoraFim()).isEqualTo(data.plusMinutes(60));
+    }
+
+    @Test
+    @DisplayName("deve lançar exceção quando médico não tem disponibilidade para todo o intervalo")
     void deveLancarExcecaoQuandoMedicoSemDisponibilidade() {
         var paciente = pacienteAtivo();
         var medico = medicoAtivo();
         var data = dataValida();
 
-        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
-        when(medicoRepository.findById(1L)).thenReturn(Optional.of(medico));
-        when(consultaRepository.existsByPacienteIdAndDataHoraBetweenAndAtivoTrue(anyLong(), any(), any()))
-                .thenReturn(false);
+        configurarCenarioFeliz(medico, paciente, data);
         when(disponibilidadeRepository
-                .existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanAndAtivoTrue(
+                .existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanEqualAndAtivoTrue(
                         anyLong(), any(), any(), any()))
                 .thenReturn(false);
 
@@ -264,22 +325,15 @@ class AgendaDeConsultasTest {
     }
 
     @Test
-    @DisplayName("deve lançar exceção quando médico já tem consulta no horário")
+    @DisplayName("deve lançar exceção quando médico já tem consulta sobreposta no intervalo")
     void deveLancarExcecaoQuandoMedicoOcupado() {
         var paciente = pacienteAtivo();
         var medico = medicoAtivo();
         var data = dataValida();
 
-        when(pacienteRepository.findById(1L)).thenReturn(Optional.of(paciente));
-        when(medicoRepository.findById(1L)).thenReturn(Optional.of(medico));
-        when(consultaRepository.existsByPacienteIdAndDataHoraBetweenAndAtivoTrue(anyLong(), any(), any()))
-                .thenReturn(false);
-        when(disponibilidadeRepository
-                .existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanAndAtivoTrue(
-                        anyLong(), any(), any(), any()))
-                .thenReturn(true);
-        when(consultaRepository.existsByMedicoIdAndDataHoraAndAtivoTrue(anyLong(), any()))
-                .thenReturn(true);
+        configurarCenarioFeliz(medico, paciente, data);
+        when(consultaRepository.findConflitosIntervaloMedicoComBloqueio(anyLong(), any(), any()))
+                .thenReturn(List.of(mock(Consulta.class)));
 
         var dados = new DadosAgendamentoConsulta(1L, 1L, data, PrioridadeConsulta.ROTINA, null, null);
 
@@ -572,7 +626,7 @@ class AgendaDeConsultasTest {
 
         assertThat(resultado).isNotNull();
         assertThat(resultado.idMedico()).isEqualTo(1L);
-        verify(medicoRepository, never()).escolherMedicoAleatorioLivreNaData(any(), any(), any());
+        verify(medicoRepository, never()).escolherMedicoAleatorioLivreNoIntervalo(any(), any(), any(), any(), any(), any());
         verify(consultaRepository).save(any(Consulta.class));
     }
 
@@ -827,7 +881,7 @@ class AgendaDeConsultasTest {
         var consultaAtual = new Consulta(medico, paciente, dataAtual, PrioridadeConsulta.ROTINA);
 
         when(consultaRepository.findById(1L)).thenReturn(Optional.of(consultaAtual));
-        when(medicoRepository.findById(1L)).thenReturn(Optional.of(medico));
+        when(medicoRepository.findByIdComBloqueio(1L)).thenReturn(Optional.of(medico));
 
         var dados = new DadosReagendamentoConsulta(dataAtual, 1L, CanceladoPor.CLINICA, "Teste");
 

@@ -63,10 +63,14 @@ public class AutenticacaoController {
 
     @GetMapping("/medicos-disponiveis")
     @PreAuthorize("hasRole('ROLE_ADMIN')")
-    @Operation(summary = "Listar médicos disponíveis para vínculo", description = "Retorna médicos ativos que ainda não possuem usuário vinculado. Requer perfil ADMIN.")
+    @Operation(summary = "Listar médicos disponíveis para vínculo", description = "Retorna médicos ativos que ainda não possuem usuário vinculado, com busca opcional por nome ou CRM. Requer perfil ADMIN.")
     public ResponseEntity<Page<DadosMedicoDisponivelVinculoUsuario>> listarMedicosDisponiveis(
-            @ParameterObject @PageableDefault(size = 100, sort = "nome") Pageable pageable) {
-        return ResponseEntity.ok(usuarioService.listarMedicosDisponiveisParaVinculo(pageable));
+            @ParameterObject @PageableDefault(size = 100, sort = "nome") Pageable pageable,
+            @RequestParam(required = false) String q) {
+        if (q == null || q.isBlank()) {
+            return ResponseEntity.ok(usuarioService.listarMedicosDisponiveisParaVinculo(pageable));
+        }
+        return ResponseEntity.ok(usuarioService.listarMedicosDisponiveisParaVinculo(pageable, q));
     }
 
     @GetMapping("/usuarios")

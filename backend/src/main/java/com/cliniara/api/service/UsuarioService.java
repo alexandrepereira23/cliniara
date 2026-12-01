@@ -13,6 +13,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
@@ -32,11 +33,21 @@ public class UsuarioService {
 
     @Transactional(readOnly = true)
     public Page<DadosMedicoDisponivelVinculoUsuario> listarMedicosDisponiveisParaVinculo(Pageable pageable) {
-        return medicoRepository.findAllByAtivoTrueAndUsuarioIsNull(pageable)
+        return listarMedicosDisponiveisParaVinculo(pageable, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<DadosMedicoDisponivelVinculoUsuario> listarMedicosDisponiveisParaVinculo(Pageable pageable, String q) {
+        String termo = BuscaUtil.paraLikeContendo(q);
+        if (termo == null) {
+            return medicoRepository.findAllByAtivoTrueAndUsuarioIsNull(pageable)
+                    .map(DadosMedicoDisponivelVinculoUsuario::new);
+        }
+        return medicoRepository.findAllDisponiveisParaVinculoComBusca(termo, pageable)
                 .map(DadosMedicoDisponivelVinculoUsuario::new);
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Usuario cadastrar(DadosCadastroUsuario dados) {
         validarPerfilEMedico(dados);
 

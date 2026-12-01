@@ -1,5 +1,7 @@
 package com.cliniara.api.service;
 
+import com.cliniara.api.domain.agenda.BloqueioAgendaRepository;
+import com.cliniara.api.domain.agenda.DadosListagemBloqueioAgenda;
 import com.cliniara.api.domain.consulta.*;
 import com.cliniara.api.domain.medico.MedicoRepository;
 import com.cliniara.api.domain.usuario.Perfil;
@@ -14,6 +16,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Objects;
 
@@ -24,17 +27,23 @@ public class ConsultaService {
     private final ConsultaRepository consultaRepository;
     private final HistoricoStatusConsultaRepository historicoStatusRepository;
     private final MedicoRepository medicoRepository;
+    private final AgendaSlotsService agendaSlotsService;
+    private final BloqueioAgendaRepository bloqueioAgendaRepository;
 
     public ConsultaService(
             AgendaDeConsultas agendaDeConsultas,
             ConsultaRepository consultaRepository,
             HistoricoStatusConsultaRepository historicoStatusRepository,
-            MedicoRepository medicoRepository
+            MedicoRepository medicoRepository,
+            AgendaSlotsService agendaSlotsService,
+            BloqueioAgendaRepository bloqueioAgendaRepository
     ) {
         this.agendaDeConsultas = agendaDeConsultas;
         this.consultaRepository = consultaRepository;
         this.historicoStatusRepository = historicoStatusRepository;
         this.medicoRepository = medicoRepository;
+        this.agendaSlotsService = agendaSlotsService;
+        this.bloqueioAgendaRepository = bloqueioAgendaRepository;
     }
 
     @Transactional
@@ -84,7 +93,7 @@ public class ConsultaService {
             StatusConsulta status,
             boolean incluirEncerradas
     ) {
-        return listar(paginacao, usuario, status, incluirEncerradas, null, null, null, null);
+        return listar(paginacao, usuario, status, incluirEncerradas, null, null, null, null, null, null);
     }
 
     @Transactional(readOnly = true)
@@ -95,6 +104,22 @@ public class ConsultaService {
             boolean incluirEncerradas,
             String q,
             Long medicoId,
+            LocalDate dataInicio,
+            LocalDate dataFim
+    ) {
+        return listar(paginacao, usuario, status, incluirEncerradas, q, medicoId, null, null, dataInicio, dataFim);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<DadosListagemConsulta> listar(
+            Pageable paginacao,
+            Usuario usuario,
+            StatusConsulta status,
+            boolean incluirEncerradas,
+            String q,
+            Long medicoId,
+            Long especialidadeId,
+            Long pacienteId,
             LocalDate dataInicio,
             LocalDate dataFim
     ) {
@@ -110,7 +135,8 @@ public class ConsultaService {
         boolean semFiltros = status == null
                 && !incluirEncerradas
                 && termo == null
-                && (isMedico || medicoId == null)
+                && (isMedico || (medicoId == null && especialidadeId == null))
+                && pacienteId == null
                 && inicio == null
                 && fimExclusivo == null;
 
@@ -125,12 +151,69 @@ public class ConsultaService {
         if (isMedico) {
             return consultaRepository
                     .findAllByMedicoUsuarioIdWithFilters(
-                            usuario.getId(), status, incluirEncerradas, termo, inicio, fimExclusivo, paginacao)
+                            usuario.getId(), status, incluirEncerradas, termo, pacienteId, inicio, fimExclusivo, paginacao)
                     .map(DadosListagemConsulta::new);
         }
         return consultaRepository
-                .findAllWithFilters(status, incluirEncerradas, termo, medicoId, inicio, fimExclusivo, paginacao)
+                .findAllWithFilters(status, incluirEncerradas, termo, medicoId, especialidadeId, pacienteId, inicio, fimExclusivo, paginacao)
                 .map(DadosListagemConsulta::new);
+    }
+
+    @Transactional(readOnly = true)
+    public DadosHorariosDisponiveisDia consultarHorariosDisponiveis(
+            Long medicoId,
+            LocalDate data,
+            Integer duracaoMinutos,
+            Long consultaIgnoradaId
+    ) {
+        return agendaSlotsService.calcularHorariosDisponiveis(medicoId, data, duracaoMinutos, consultaIgnoradaId);
+    }
+
+    @Transactional(readOnly = true)
+    public DadosAgendaPeriodo consultarAgendaPeriodo(
+            LocalDate dataInicio,
+            LocalDate dataFim,
+            Long medicoId,
+            Long especialidadeId,
+            boolean incluirEncerradas,
+            Usuario usuario
+    ) {
+        if (dataInicio == null || dataFim == null) {
+            throw new ValidacaoException("Informe dataInicio e dataFim para consultar a agenda.");
+        }
+        if (dataInicio.isAfter(dataFim)) {
+            throw new ValidacaoException("A data inicial não pode ser posterior à data final.");
+        }
+        if (ChronoUnit.DAYS.between(dataInicio, dataFim) > 13) {
+            throw new ValidacaoException("A consulta de agenda por período suporta no máximo 14 dias.");
+        }
+
+        Long medicoFiltro = medicoId;
+        Long especialidadeFiltro = especialidadeId;
+
+        if (usuario != null && usuario.getAuthorities().contains(Perfil.ROLE_MEDICO)) {
+            var medicoLogado = medicoRepository.findByUsuario(usuario)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.FORBIDDEN, "Usuário não possui cadastro de médico."));
+            medicoFiltro = medicoLogado.getId();
+            especialidadeFiltro = null;
+        }
+
+        LocalDateTime inicio = dataInicio.atStartOfDay();
+        LocalDateTime fimExclusivo = dataFim.plusDays(1).atStartOfDay();
+
+        var consultas = consultaRepository
+                .findAgendaNoPeriodo(medicoFiltro, especialidadeFiltro, incluirEncerradas, inicio, fimExclusivo)
+                .stream()
+                .map(DadosListagemConsulta::new)
+                .toList();
+
+        var bloqueios = bloqueioAgendaRepository
+                .findAllAtivosNoIntervalo(medicoFiltro, inicio, fimExclusivo)
+                .stream()
+                .map(DadosListagemBloqueioAgenda::new)
+                .toList();
+
+        return new DadosAgendaPeriodo(dataInicio, dataFim, consultas, bloqueios);
     }
 
     @Transactional(readOnly = true)

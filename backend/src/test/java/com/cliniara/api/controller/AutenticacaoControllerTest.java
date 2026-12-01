@@ -35,6 +35,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -262,6 +263,26 @@ class AutenticacaoControllerTest {
                 .andExpect(jsonPath("$.content[0].nome").value("Pedro Paulo Pinto"))
                 .andExpect(jsonPath("$.content[0].crm").value("1542"))
                 .andExpect(jsonPath("$.content[0].email").doesNotExist());
+    }
+
+    @Test
+    @DisplayName("ROLE_ADMIN deve filtrar médicos disponíveis para vínculo usando parâmetro q")
+    void deveFiltrarMedicosDisponiveisParaVinculoPorTermo() throws Exception {
+        var pagina = new PageImpl<>(
+                List.of(new DadosMedicoDisponivelVinculoUsuario(1000L, "Pedro Paulo Pinto", "1542")),
+                PageRequest.of(0, 20),
+                1
+        );
+
+        when(usuarioService.listarMedicosDisponiveisParaVinculo(any(Pageable.class), eq("Pedro"))).thenReturn(pagina);
+
+        mvc.perform(get("/auth/medicos-disponiveis")
+                        .param("q", "Pedro")
+                        .param("size", "20")
+                        .with(user(usuarioAdmin()))
+                        .with(request -> { request.setRemoteAddr("10.0.0.99"); return request; }))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].nome").value("Pedro Paulo Pinto"));
     }
 
     @Test

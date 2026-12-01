@@ -2,6 +2,8 @@ package com.cliniara.api.domain.consulta;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.Future;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
@@ -23,6 +25,14 @@ public record DadosReagendamentoConsulta(
 
         @Size(max = 255)
         @Schema(example = "Remanejamento de agenda médica", description = "Motivo ou justificativa do reagendamento (opcional)")
-        String motivo
+        String motivo,
+
+        @Min(value = 15, message = "A duração da consulta deve ser de no mínimo 15 minutos")
+        @Max(value = 120, message = "A duração da consulta deve ser de no máximo 120 minutos")
+        @Schema(example = "30", description = "Nova duração em minutos (opcional; mantém a duração atual ou padrão do médico)")
+        Integer duracaoMinutos
 ) {
+    public DadosReagendamentoConsulta(LocalDateTime novaData, Long idMedico, CanceladoPor solicitadoPor, String motivo) {
+        this(novaData, idMedico, solicitadoPor, motivo, null);
+    }
 }

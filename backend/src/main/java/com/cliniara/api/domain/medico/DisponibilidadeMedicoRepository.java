@@ -10,7 +10,13 @@ public interface DisponibilidadeMedicoRepository extends JpaRepository<Disponibi
 
     List<DisponibilidadeMedico> findAllByMedicoIdAndAtivoTrue(Long medicoId);
 
+    List<DisponibilidadeMedico> findAllByMedicoIdAndDiaSemanaAndAtivoTrueOrderByHoraInicioAsc(
+            Long medicoId, DayOfWeek diaSemana);
+
     boolean existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanAndAtivoTrue(
+            Long medicoId, DayOfWeek diaSemana, LocalTime horaInicio, LocalTime horaFim);
+
+    boolean existsByMedicoIdAndDiaSemanaAndHoraInicioLessThanEqualAndHoraFimGreaterThanEqualAndAtivoTrue(
             Long medicoId, DayOfWeek diaSemana, LocalTime horaInicio, LocalTime horaFim);
 
     boolean existsByMedicoIdAndDiaSemanaAndAtivoTrueAndHoraInicioLessThanAndHoraFimGreaterThan(

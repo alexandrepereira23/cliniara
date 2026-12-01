@@ -1,8 +1,10 @@
 package com.cliniara.api.domain.consulta;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -14,6 +16,52 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
     boolean existsByPacienteIdAndDataHoraBetweenAndAtivoTrue(Long idPaciente, LocalDateTime primeiroHorario, LocalDateTime ultimoHorario);
 
     boolean existsByMedicoIdAndDataHoraAndAtivoTrue(Long idMedico, LocalDateTime dataHora);
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("""
+        SELECT c FROM Consulta c
+        WHERE c.medico.id = :medicoId
+          AND c.ativo = true
+          AND c.dataHora < :fim
+          AND c.dataHoraFim > :inicio
+        """)
+    List<Consulta> findConflitosIntervaloMedicoComBloqueio(
+            @Param("medicoId") Long medicoId,
+            @Param("inicio") LocalDateTime inicio,
+            @Param("fim") LocalDateTime fim
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_READ)
+    @Query("""
+        SELECT c FROM Consulta c
+        WHERE c.paciente.id = :pacienteId
+          AND c.ativo = true
+          AND c.dataHora < :fim
+          AND c.dataHoraFim > :inicio
+        """)
+    List<Consulta> findConflitosIntervaloPacienteComBloqueio(
+            @Param("pacienteId") Long pacienteId,
+            @Param("inicio") LocalDateTime inicio,
+            @Param("fim") LocalDateTime fim
+    );
+
+    @Query("""
+        SELECT COUNT(c) FROM Consulta c
+        WHERE (:medicoId IS NULL OR c.medico.id = :medicoId)
+          AND c.status IN (
+              com.cliniara.api.domain.consulta.StatusConsulta.AGENDADA,
+              com.cliniara.api.domain.consulta.StatusConsulta.CONFIRMADA,
+              com.cliniara.api.domain.consulta.StatusConsulta.CHECK_IN,
+              com.cliniara.api.domain.consulta.StatusConsulta.EM_ATENDIMENTO
+          )
+          AND c.dataHora < :fim
+          AND c.dataHoraFim > :inicio
+        """)
+    long countConsultasPendentesNoIntervalo(
+            @Param("medicoId") Long medicoId,
+            @Param("inicio") LocalDateTime inicio,
+            @Param("fim") LocalDateTime fim
+    );
 
     boolean existsByConsultaOrigemId(Long consultaOrigemId);
 
@@ -48,6 +96,8 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
                 WHERE (:status IS NULL OR c.status = :status)
                   AND (:status IS NOT NULL OR :incluirEncerradas = true OR c.ativo = true)
                   AND (:medicoId IS NULL OR m.id = :medicoId)
+                  AND (:especialidadeId IS NULL OR m.especialidade.id = :especialidadeId)
+                  AND (:pacienteId IS NULL OR p.id = :pacienteId)
                   AND (:inicio IS NULL OR c.dataHora >= :inicio)
                   AND (:fimExclusivo IS NULL OR c.dataHora < :fimExclusivo)
                   AND (
@@ -63,6 +113,8 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
                 WHERE (:status IS NULL OR c.status = :status)
                   AND (:status IS NOT NULL OR :incluirEncerradas = true OR c.ativo = true)
                   AND (:medicoId IS NULL OR m.id = :medicoId)
+                  AND (:especialidadeId IS NULL OR m.especialidade.id = :especialidadeId)
+                  AND (:pacienteId IS NULL OR p.id = :pacienteId)
                   AND (:inicio IS NULL OR c.dataHora >= :inicio)
                   AND (:fimExclusivo IS NULL OR c.dataHora < :fimExclusivo)
                   AND (
@@ -77,6 +129,8 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
             @Param("incluirEncerradas") boolean incluirEncerradas,
             @Param("termo") String termo,
             @Param("medicoId") Long medicoId,
+            @Param("especialidadeId") Long especialidadeId,
+            @Param("pacienteId") Long pacienteId,
             @Param("inicio") LocalDateTime inicio,
             @Param("fimExclusivo") LocalDateTime fimExclusivo,
             Pageable paginacao
@@ -90,6 +144,7 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
                 WHERE m.usuario.id = :usuarioId
                   AND (:status IS NULL OR c.status = :status)
                   AND (:status IS NOT NULL OR :incluirEncerradas = true OR c.ativo = true)
+                  AND (:pacienteId IS NULL OR p.id = :pacienteId)
                   AND (:inicio IS NULL OR c.dataHora >= :inicio)
                   AND (:fimExclusivo IS NULL OR c.dataHora < :fimExclusivo)
                   AND (
@@ -105,6 +160,7 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
                 WHERE m.usuario.id = :usuarioId
                   AND (:status IS NULL OR c.status = :status)
                   AND (:status IS NOT NULL OR :incluirEncerradas = true OR c.ativo = true)
+                  AND (:pacienteId IS NULL OR p.id = :pacienteId)
                   AND (:inicio IS NULL OR c.dataHora >= :inicio)
                   AND (:fimExclusivo IS NULL OR c.dataHora < :fimExclusivo)
                   AND (
@@ -119,9 +175,29 @@ public interface ConsultaRepository extends JpaRepository<Consulta, Long> {
             @Param("status") StatusConsulta status,
             @Param("incluirEncerradas") boolean incluirEncerradas,
             @Param("termo") String termo,
+            @Param("pacienteId") Long pacienteId,
             @Param("inicio") LocalDateTime inicio,
             @Param("fimExclusivo") LocalDateTime fimExclusivo,
             Pageable paginacao
+    );
+
+    @Query("""
+        SELECT c FROM Consulta c
+        JOIN FETCH c.medico m
+        JOIN FETCH c.paciente p
+        WHERE (:incluirEncerradas = true OR c.ativo = true)
+          AND (:medicoId IS NULL OR m.id = :medicoId)
+          AND (:especialidadeId IS NULL OR m.especialidade.id = :especialidadeId)
+          AND c.dataHora < :fimExclusivo
+          AND c.dataHoraFim > :inicio
+        ORDER BY c.dataHora ASC
+        """)
+    List<Consulta> findAgendaNoPeriodo(
+            @Param("medicoId") Long medicoId,
+            @Param("especialidadeId") Long especialidadeId,
+            @Param("incluirEncerradas") boolean incluirEncerradas,
+            @Param("inicio") LocalDateTime inicio,
+            @Param("fimExclusivo") LocalDateTime fimExclusivo
     );
 
     @Query("""

@@ -1,5 +1,6 @@
 package com.cliniara.api.service;
 
+import com.cliniara.api.domain.agenda.BloqueioAgendaRepository;
 import com.cliniara.api.domain.consulta.AgendaDeConsultas;
 import com.cliniara.api.domain.consulta.ConsultaRepository;
 import com.cliniara.api.domain.consulta.HistoricoStatusConsultaRepository;
@@ -36,7 +37,9 @@ class BuscaUtilTest {
                 mock(AgendaDeConsultas.class),
                 mock(ConsultaRepository.class),
                 mock(HistoricoStatusConsultaRepository.class),
-                mock(MedicoRepository.class)
+                mock(MedicoRepository.class),
+                mock(AgendaSlotsService.class),
+                mock(BloqueioAgendaRepository.class)
         );
         var usuario = new Usuario(1L, "func@cliniara.com", "senha", Perfil.ROLE_FUNCIONARIO, null);
 

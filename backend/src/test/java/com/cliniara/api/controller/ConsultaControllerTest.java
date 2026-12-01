@@ -23,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 
@@ -304,6 +305,45 @@ class ConsultaControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(dados)))
                 .andExpect(status().isNoContent());
+    }
+
+    @Test
+    @DisplayName("ROLE_FUNCIONARIO deve consultar horários disponíveis de um médico na data")
+    void deveConsultarHorariosDisponiveis() throws Exception {
+        var dia = LocalDate.of(2026, 12, 8);
+        var resposta = new DadosHorariosDisponiveisDia(
+                2L, "Dra. Ana", dia, 30, false, null,
+                List.of(new DadosSlotHorario(LocalTime.of(9, 0), LocalTime.of(9, 30), true, null))
+        );
+        when(consultaService.consultarHorariosDisponiveis(2L, dia, 30, null)).thenReturn(resposta);
+
+        mvc.perform(get("/consultas/horarios-disponiveis")
+                        .param("medicoId", "2")
+                        .param("data", "2026-12-08")
+                        .param("duracaoMinutos", "30")
+                        .with(user(usuarioFuncionario())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duracaoMinutos").value(30))
+                .andExpect(jsonPath("$.horarios[0].disponivel").value(true));
+    }
+
+    @Test
+    @DisplayName("ROLE_FUNCIONARIO deve consultar agenda por período (diária/semanal)")
+    void deveConsultarAgendaPeriodo() throws Exception {
+        var inicio = LocalDate.of(2026, 12, 7);
+        var fim = LocalDate.of(2026, 12, 12);
+        var resposta = new DadosAgendaPeriodo(inicio, fim, List.of(), List.of());
+        when(consultaService.consultarAgendaPeriodo(eq(inicio), eq(fim), eq(2L), isNull(), eq(false), any(Usuario.class)))
+                .thenReturn(resposta);
+
+        mvc.perform(get("/consultas/agenda")
+                        .param("dataInicio", "2026-12-07")
+                        .param("dataFim", "2026-12-12")
+                        .param("medicoId", "2")
+                        .with(user(usuarioFuncionario())))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.dataInicio").value("2026-12-07"))
+                .andExpect(jsonPath("$.dataFim").value("2026-12-12"));
     }
 
     @Test

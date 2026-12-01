@@ -21,6 +21,21 @@ public interface MedicoRepository extends JpaRepository<Medico, Long> {
 
     Page<Medico> findAllByAtivoTrueAndUsuarioIsNull(Pageable paginacao);
 
+    @Query("""
+            SELECT m FROM Medico m
+            WHERE m.ativo = true
+              AND m.usuario IS NULL
+              AND (
+                   :termo IS NULL
+                   OR LOWER(m.nome) LIKE :termo ESCAPE '!'
+                   OR LOWER(m.crm) LIKE :termo ESCAPE '!'
+              )
+            """)
+    Page<Medico> findAllDisponiveisParaVinculoComBusca(
+            @Param("termo") String termo,
+            Pageable paginacao
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT m FROM Medico m WHERE m.id = :id")
     Optional<Medico> findByIdComBloqueio(@Param("id") Long id);
@@ -105,19 +120,38 @@ public interface MedicoRepository extends JpaRepository<Medico, Long> {
         SELECT m.* FROM medicos m
         INNER JOIN disponibilidade_medico d ON d.medico_id = m.id
             AND d.dia_semana = :diaSemana
-            AND d.hora_inicio <= :hora
-            AND d.hora_fim > :hora
+            AND d.hora_inicio <= :horaInicio
+            AND d.hora_fim >= :horaFim
             AND d.ativo = true
-        LEFT JOIN consultas c ON c.medico_id = m.id
-            AND c.data_hora = :dataHora
-            AND c.ativo = true
         WHERE m.ativo = true
-        AND c.id IS NULL
+          AND (:convenioId IS NULL OR EXISTS (
+              SELECT 1 FROM medico_convenios mc
+              WHERE mc.medico_id = m.id
+                AND mc.convenio_id = :convenioId
+                AND mc.ativo = true
+          ))
+          AND NOT EXISTS (
+              SELECT 1 FROM consultas c
+              WHERE c.medico_id = m.id
+                AND c.ativo = true
+                AND c.data_hora < :fim
+                AND c.data_hora_fim > :inicio
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM bloqueios_agenda b
+              WHERE b.ativo = true
+                AND (b.medico_id IS NULL OR b.medico_id = m.id)
+                AND b.inicio < :fim
+                AND b.fim > :inicio
+          )
         ORDER BY RAND()
         LIMIT 1
     """, nativeQuery = true)
-    Optional<Medico> escolherMedicoAleatorioLivreNaData(
-            @Param("dataHora") LocalDateTime dataHora,
+    Optional<Medico> escolherMedicoAleatorioLivreNoIntervalo(
+            @Param("inicio") LocalDateTime inicio,
+            @Param("fim") LocalDateTime fim,
             @Param("diaSemana") String diaSemana,
-            @Param("hora") LocalTime hora);
+            @Param("horaInicio") LocalTime horaInicio,
+            @Param("horaFim") LocalTime horaFim,
+            @Param("convenioId") Long convenioId);
 }

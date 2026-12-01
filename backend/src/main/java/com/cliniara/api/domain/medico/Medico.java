@@ -37,6 +37,9 @@ public class Medico {
 
     private boolean ativo;
 
+    @Column(name = "duracao_consulta_minutos", nullable = false)
+    private Integer duracaoConsultaMinutos = 30;
+
     @OneToOne
     @JoinColumn(name = "usuario_id", unique = true)
     @Setter
@@ -49,6 +52,12 @@ public class Medico {
     @LastModifiedDate
     private LocalDateTime atualizadoEm;
 
+    public Medico(long id, String nome, String email, String telefone, String crm,
+                  EspecialidadeEntity especialidade, Endereco endereco, boolean ativo,
+                  Usuario usuario, LocalDateTime criadoEm, LocalDateTime atualizadoEm) {
+        this(id, nome, email, telefone, crm, especialidade, endereco, ativo, 30, usuario, criadoEm, atualizadoEm);
+    }
+
     public Medico(DadosCadastroMedico dados, EspecialidadeEntity especialidade) {
         this.ativo = true;
         this.nome = dados.nome();
@@ -57,6 +66,11 @@ public class Medico {
         this.crm = dados.crm();
         this.especialidade = especialidade;
         this.endereco = new Endereco(dados.endereco());
+        this.duracaoConsultaMinutos = dados.duracaoConsultaMinutos() != null ? dados.duracaoConsultaMinutos() : 30;
+    }
+
+    public int getDuracaoConsultaMinutosEfetiva() {
+        return this.duracaoConsultaMinutos != null ? this.duracaoConsultaMinutos : 30;
     }
 
     public void atualizarInformacoes(@Valid DadosAtualizacaoMedico dados) {
@@ -68,6 +82,9 @@ public class Medico {
         }
         if (dados.endereco() != null) {
             this.endereco.atualizarInformacoes(dados.endereco());
+        }
+        if (dados.duracaoConsultaMinutos() != null) {
+            this.duracaoConsultaMinutos = dados.duracaoConsultaMinutos();
         }
     }
 
