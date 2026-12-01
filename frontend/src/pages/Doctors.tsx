@@ -74,6 +74,7 @@ interface FormState {
   telefone: string
   crm: string
   especialidadeId: string
+  duracaoConsultaMinutos: string
   endereco: FormEndereco
 }
 
@@ -83,6 +84,7 @@ const emptyForm = (): FormState => ({
   telefone: '',
   crm: '',
   especialidadeId: '',
+  duracaoConsultaMinutos: '30',
   endereco: {},
 })
 
@@ -178,6 +180,7 @@ export default function Doctors() {
           especialidadeId: String(
             especialidades.find(e => e.nome === detail.especialidade)?.id ?? ''
           ),
+          duracaoConsultaMinutos: String(detail.duracaoConsultaMinutos ?? 30),
           endereco: { ...detail.endereco },
         });
       } catch {
@@ -254,12 +257,14 @@ export default function Doctors() {
 
     setSaving(true);
     try {
+      const duracao = Number(formData.duracaoConsultaMinutos) || 30;
       const endereco = { ...formData.endereco, cep } as EnderecoPayload;
       if (editingId) {
         const payload: MedicoAtualizacao = {
           id: editingId,
           nome: formData.nome,
           telefone: formData.telefone,
+          duracaoConsultaMinutos: duracao,
           endereco,
         };
         await medicosApi.update(payload);
@@ -271,6 +276,7 @@ export default function Doctors() {
           telefone: formData.telefone,
           crm,
           especialidadeId: Number(formData.especialidadeId),
+          duracaoConsultaMinutos: duracao,
           endereco,
         };
         await medicosApi.create(payload);
@@ -592,7 +598,7 @@ export default function Doctors() {
                     maxLength={6}
                   />
                 </div>
-                <div className="sm:col-span-2">
+                <div>
                   <Label className="mb-1.5 block" htmlFor="especialidade">Especialidade *</Label>
                   <Select
                     value={formData.especialidadeId}
@@ -606,6 +612,24 @@ export default function Doctors() {
                       {especialidades.map(spec => (
                         <SelectItem key={spec.id} value={String(spec.id)}>
                           {spec.nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
+                  <Label className="mb-1.5 block" htmlFor="duracaoConsultaMinutos">Duração padrão da consulta *</Label>
+                  <Select
+                    value={formData.duracaoConsultaMinutos}
+                    onValueChange={v => setFormData(p => ({ ...p, duracaoConsultaMinutos: v }))}
+                  >
+                    <SelectTrigger id="duracaoConsultaMinutos">
+                      <SelectValue placeholder="30 minutos" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[15, 20, 30, 40, 45, 60, 90, 120].map(min => (
+                        <SelectItem key={min} value={String(min)}>
+                          {min} minutos
                         </SelectItem>
                       ))}
                     </SelectContent>

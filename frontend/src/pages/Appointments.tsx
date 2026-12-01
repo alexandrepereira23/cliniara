@@ -1,11 +1,18 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
+import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Badge } from '@/components/Badge';
 import { EmptyState } from '@/components/EmptyState';
+import {
+  AgendaCalendarView,
+  formatIsoDate,
+  getWeekBounds,
+} from '@/components/agenda/AgendaCalendarView';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Table,
   TableBody,
@@ -31,13 +38,19 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
+  AlertTriangle,
   Calendar,
   CalendarClock,
+  CalendarDays,
+  CalendarRange,
   CheckCheck,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   History,
+  List,
+  Loader2,
   LogIn,
   Play,
   UserX,
@@ -48,6 +61,7 @@ import { consultasApi, type ConsultaListFilters } from '@/api/consultas';
 import { medicosApi } from '@/api/medicos';
 import { pacientesApi } from '@/api/pacientes';
 import { conveniosApi } from '@/api/convenios';
+import { especialidadesApi } from '@/api/especialidades';
 import { useAuth } from '@/hooks/useAuth';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { canWrite } from '@/lib/rbac';
@@ -58,12 +72,15 @@ import {
   statusConsultaLabel,
 } from '@/lib/consultaStatus';
 import type {
+  AgendaPeriodo,
   ConsultaListagem,
   ConsultaAgendamento,
   ConsultaCancelamento,
   ConsultaReagendamento,
   CanceladoPor,
+  EspecialidadeListagem,
   HistoricoStatusConsulta,
+  HorariosDisponiveisDia,
   MotivoCancelamento,
   Prioridade,
   StatusConsulta,
@@ -102,12 +119,16 @@ const canceladoPorLabel: Record<CanceladoPor, string> = {
 };
 
 type StatusFilterOption = 'ATIVAS' | 'TODAS' | StatusConsulta;
+type ViewMode = 'LISTA' | 'DIA' | 'SEMANA';
 
 interface ScheduleForm {
   idPaciente: string
+  pacienteLabel: string
   idMedico: string
+  medicoLabel: string
   dateInput: string
   timeInput: string
+  duracaoMinutos: string
   prioridade: Prioridade | ''
   convenioId: string
   consultaOrigemId: string
@@ -117,15 +138,20 @@ interface RescheduleForm {
   dateInput: string
   timeInput: string
   idMedico: string
+  medicoLabel: string
+  duracaoMinutos: string
   solicitadoPor: CanceladoPor
   motivo: string
 }
 
-const emptyScheduleForm = (): ScheduleForm => ({
+const emptyScheduleForm = (dateInput = ''): ScheduleForm => ({
   idPaciente: '',
+  pacienteLabel: '',
   idMedico: '',
-  dateInput: '',
+  medicoLabel: '',
+  dateInput,
   timeInput: '',
+  duracaoMinutos: '',
   prioridade: '',
   convenioId: '',
   consultaOrigemId: '',
@@ -135,6 +161,8 @@ const emptyRescheduleForm = (): RescheduleForm => ({
   dateInput: '',
   timeInput: '',
   idMedico: '',
+  medicoLabel: '',
+  duracaoMinutos: '',
   solicitadoPor: 'CLINICA',
   motivo: '',
 });
@@ -151,6 +179,7 @@ function buildListFilters(
   filter: StatusFilterOption,
   q: string,
   medicoFilter: string,
+  especialidadeFilter: string,
   dataInicio: string,
   dataFim: string,
 ): ConsultaListFilters | undefined {
@@ -166,6 +195,9 @@ function buildListFilters(
   if (medicoFilter && medicoFilter !== 'ALL') {
     filters.medicoId = Number(medicoFilter);
   }
+  if (especialidadeFilter && especialidadeFilter !== 'ALL') {
+    filters.especialidadeId = Number(especialidadeFilter);
+  }
   if (dataInicio) {
     filters.dataInicio = dataInicio;
   }
@@ -175,16 +207,28 @@ function buildListFilters(
   return Object.keys(filters).length > 0 ? filters : undefined;
 }
 
+function shiftIsoDate(isoDate: string, days: number): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  dt.setDate(dt.getDate() + days);
+  return formatIsoDate(dt);
+}
+
 export default function Appointments() {
   const { user } = useAuth();
   const allowWrite = canWrite(user?.role);
   const isMedico = user?.role === 'ROLE_MEDICO';
 
+  const [viewMode, setViewMode] = useState<ViewMode>('LISTA');
+  const [calendarAnchorDate, setCalendarAnchorDate] = useState<string>(() => formatIsoDate(new Date()));
+  const [agendaPeriodo, setAgendaPeriodo] = useState<AgendaPeriodo | null>(null);
+  const [loadingAgenda, setLoadingAgenda] = useState(false);
+  const [calendarIncluirEncerradas, setCalendarIncluirEncerradas] = useState(false);
+
   const [appointments, setAppointments] = useState<ConsultaListagem[]>([]);
-  const [activeConsultasForReturn, setActiveConsultasForReturn] = useState<ConsultaListagem[]>([]);
-  const [doctors, setDoctors] = useState<MedicoListagem[]>([]);
-  const [patients, setPatients] = useState<PacienteListagem[]>([]);
+  const [eligibleOriginConsultas, setEligibleOriginConsultas] = useState<ConsultaListagem[]>([]);
   const [convenios, setConvenios] = useState<ConvenioListagem[]>([]);
+  const [especialidades, setEspecialidades] = useState<EspecialidadeListagem[]>([]);
   const [loading, setLoading] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState<number | null>(null);
   const [page, setPage] = useState(0);
@@ -193,13 +237,17 @@ export default function Appointments() {
   const debouncedSearch = useDebouncedValue(search, 300);
   const [statusFilter, setStatusFilter] = useState<StatusFilterOption>('ATIVAS');
   const [medicoFilter, setMedicoFilter] = useState('ALL');
+  const [medicoFilterLabel, setMedicoFilterLabel] = useState('');
+  const [especialidadeFilter, setEspecialidadeFilter] = useState('ALL');
   const [dataInicioFilter, setDataInicioFilter] = useState('');
   const [dataFimFilter, setDataFimFilter] = useState('');
 
-  // Schedule modal
+  // Schedule modal + slots
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [scheduleForm, setScheduleForm] = useState<ScheduleForm>(emptyScheduleForm());
   const [scheduling, setScheduling] = useState(false);
+  const [scheduleSlots, setScheduleSlots] = useState<HorariosDisponiveisDia | null>(null);
+  const [loadingScheduleSlots, setLoadingScheduleSlots] = useState(false);
 
   // Cancel modal
   const [isCancelOpen, setIsCancelOpen] = useState(false);
@@ -208,10 +256,12 @@ export default function Appointments() {
   const [canceladoPor, setCanceladoPor] = useState<CanceladoPor | 'none'>('none');
   const [cancelling, setCancelling] = useState(false);
 
-  // Reschedule modal
+  // Reschedule modal + slots
   const [rescheduleTarget, setRescheduleTarget] = useState<ConsultaListagem | null>(null);
   const [rescheduleForm, setRescheduleForm] = useState<RescheduleForm>(emptyRescheduleForm());
   const [rescheduling, setRescheduling] = useState(false);
+  const [rescheduleSlots, setRescheduleSlots] = useState<HorariosDisponiveisDia | null>(null);
+  const [loadingRescheduleSlots, setLoadingRescheduleSlots] = useState(false);
 
   // Absence modal
   const [absenceTarget, setAbsenceTarget] = useState<ConsultaListagem | null>(null);
@@ -223,29 +273,23 @@ export default function Appointments() {
   const [historyItems, setHistoryItems] = useState<HistoricoStatusConsulta[]>([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
 
-  const fetchCatalogs = async () => {
+  useEffect(() => {
     if (!allowWrite) return;
-    try {
-      const [allActive, docs, pats, convs] = await Promise.all([
-        consultasApi.list(0, 100),
-        medicosApi.list(0, 100),
-        pacientesApi.list(0, 100),
-        conveniosApi.listAll(),
-      ]);
-      setActiveConsultasForReturn(allActive.content);
-      setDoctors(docs.content);
-      setPatients(pats.content);
+    Promise.all([
+      conveniosApi.listAll().catch(() => []),
+      especialidadesApi.listAll().catch(() => []),
+    ]).then(([convs, esps]) => {
       setConvenios(convs);
-    } catch {
-      toast.error('Erro ao carregar dados');
-    }
-  };
+      setEspecialidades(esps);
+    });
+  }, [allowWrite]);
 
-  const fetchAppointments = async (
+  const fetchAppointments = useCallback(async (
     p = page,
     filter = statusFilter,
     q = debouncedSearch,
     medico = medicoFilter,
+    esp = especialidadeFilter,
     dataInicio = dataInicioFilter,
     dataFim = dataFimFilter,
   ) => {
@@ -255,7 +299,14 @@ export default function Appointments() {
     }
     setLoading(true);
     try {
-      const filters = buildListFilters(filter, q, allowWrite ? medico : 'ALL', dataInicio, dataFim);
+      const filters = buildListFilters(
+        filter,
+        q,
+        allowWrite ? medico : 'ALL',
+        allowWrite ? esp : 'ALL',
+        dataInicio,
+        dataFim,
+      );
       const appts = filters
         ? await consultasApi.list(p, 10, filters)
         : await consultasApi.list(p);
@@ -266,22 +317,117 @@ export default function Appointments() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, statusFilter, debouncedSearch, medicoFilter, especialidadeFilter, dataInicioFilter, dataFimFilter, allowWrite]);
+
+  const fetchAgendaPeriodo = useCallback(async () => {
+    const bounds = viewMode === 'DIA'
+      ? { start: calendarAnchorDate, end: calendarAnchorDate }
+      : getWeekBounds(calendarAnchorDate);
+
+    setLoadingAgenda(true);
+    try {
+      const res = await consultasApi.agenda({
+        dataInicio: bounds.start,
+        dataFim: bounds.end,
+        ...(allowWrite && medicoFilter !== 'ALL' ? { medicoId: Number(medicoFilter) } : {}),
+        ...(allowWrite && especialidadeFilter !== 'ALL' ? { especialidadeId: Number(especialidadeFilter) } : {}),
+        ...(calendarIncluirEncerradas ? { incluirEncerradas: true } : {}),
+      });
+      setAgendaPeriodo(res);
+    } catch (err) {
+      toast.error(extractApiError(err, 'Erro ao carregar agenda do período'));
+    } finally {
+      setLoadingAgenda(false);
+    }
+  }, [viewMode, calendarAnchorDate, allowWrite, medicoFilter, especialidadeFilter, calendarIncluirEncerradas]);
+
+  useEffect(() => {
+    if (viewMode === 'LISTA') {
+      void fetchAppointments(page, statusFilter, debouncedSearch, medicoFilter, especialidadeFilter, dataInicioFilter, dataFimFilter);
+    } else {
+      void fetchAgendaPeriodo();
+    }
+  }, [
+    viewMode,
+    page,
+    statusFilter,
+    debouncedSearch,
+    medicoFilter,
+    especialidadeFilter,
+    dataInicioFilter,
+    dataFimFilter,
+    calendarAnchorDate,
+    calendarIncluirEncerradas,
+    fetchAppointments,
+    fetchAgendaPeriodo,
+  ]);
+
+  // Busca retornos elegíveis sob demanda para o paciente selecionado
+  useEffect(() => {
+    if (!isScheduleOpen || !scheduleForm.idPaciente || !allowWrite) {
+      setEligibleOriginConsultas([]);
+      return;
+    }
+    const pacienteId = Number(scheduleForm.idPaciente);
+    if (!pacienteId) return;
+
+    consultasApi
+      .list(0, 50, { status: 'CONCLUIDA', pacienteId })
+      .then(res => {
+        const eligible = res.content.filter(c => {
+          if (c.tipo !== 'NORMAL' || c.status !== 'CONCLUIDA') return false;
+          if (c.idPaciente != null && c.idPaciente !== pacienteId) return false;
+          const diffDays = (Date.now() - new Date(c.dataHora).getTime()) / (24 * 60 * 60 * 1000);
+          return diffDays <= 30;
+        });
+        setEligibleOriginConsultas(eligible);
+      })
+      .catch(() => setEligibleOriginConsultas([]));
+  }, [isScheduleOpen, scheduleForm.idPaciente, allowWrite]);
+
+  // Calcula slots livres no modal de Nova Consulta
+  useEffect(() => {
+    if (!isScheduleOpen || !scheduleForm.idMedico || scheduleForm.idMedico === 'none' || !scheduleForm.dateInput) {
+      setScheduleSlots(null);
+      return;
+    }
+    const medicoId = Number(scheduleForm.idMedico);
+    if (!medicoId) return;
+
+    setLoadingScheduleSlots(true);
+    const duracao = scheduleForm.duracaoMinutos ? Number(scheduleForm.duracaoMinutos) : undefined;
+    consultasApi
+      .horariosDisponiveis(medicoId, scheduleForm.dateInput, duracao)
+      .then(setScheduleSlots)
+      .catch(() => setScheduleSlots(null))
+      .finally(() => setLoadingScheduleSlots(false));
+  }, [isScheduleOpen, scheduleForm.idMedico, scheduleForm.dateInput, scheduleForm.duracaoMinutos]);
+
+  // Calcula slots livres no modal de Reagendamento
+  useEffect(() => {
+    if (!rescheduleTarget || !rescheduleForm.idMedico || !rescheduleForm.dateInput) {
+      setRescheduleSlots(null);
+      return;
+    }
+    const medicoId = Number(rescheduleForm.idMedico);
+    if (!medicoId) return;
+
+    setLoadingRescheduleSlots(true);
+    const duracao = rescheduleForm.duracaoMinutos ? Number(rescheduleForm.duracaoMinutos) : undefined;
+    consultasApi
+      .horariosDisponiveis(medicoId, rescheduleForm.dateInput, duracao, rescheduleTarget.id)
+      .then(setRescheduleSlots)
+      .catch(() => setRescheduleSlots(null))
+      .finally(() => setLoadingRescheduleSlots(false));
+  }, [rescheduleTarget, rescheduleForm.idMedico, rescheduleForm.dateInput, rescheduleForm.duracaoMinutos]);
 
   const refreshAfterMutation = async (p = page) => {
-    await Promise.all([
-      fetchAppointments(p, statusFilter, debouncedSearch, medicoFilter, dataInicioFilter, dataFimFilter),
-      allowWrite ? consultasApi.list(0, 100).then(r => setActiveConsultasForReturn(r.content)).catch(() => {}) : Promise.resolve(),
-    ]);
+    if (viewMode === 'LISTA') {
+      await fetchAppointments(p, statusFilter, debouncedSearch, medicoFilter, especialidadeFilter, dataInicioFilter, dataFimFilter);
+    } else {
+      await fetchAgendaPeriodo();
+    }
   };
-
-  useEffect(() => {
-    void fetchCatalogs();
-  }, [allowWrite]);
-
-  useEffect(() => {
-    void fetchAppointments(page, statusFilter, debouncedSearch, medicoFilter, dataInicioFilter, dataFimFilter);
-  }, [page, statusFilter, debouncedSearch, medicoFilter, dataInicioFilter, dataFimFilter, allowWrite]);
 
   const handleStatusFilterChange = (value: string) => {
     setStatusFilter(value as StatusFilterOption);
@@ -293,15 +439,20 @@ export default function Appointments() {
     setPage(0);
   };
 
-  const handleMedicoFilterChange = (value: string) => {
-    setMedicoFilter(value);
-    setPage(0);
+  const handleCalendarNavigate = (direction: 'prev' | 'today' | 'next') => {
+    if (direction === 'today') {
+      setCalendarAnchorDate(formatIsoDate(new Date()));
+      return;
+    }
+    const step = viewMode === 'DIA' ? 1 : 7;
+    setCalendarAnchorDate(prev => shiftIsoDate(prev, direction === 'next' ? step : -step));
   };
 
   const hasActiveFilters =
     Boolean(search.trim()) ||
     statusFilter !== 'ATIVAS' ||
     medicoFilter !== 'ALL' ||
+    especialidadeFilter !== 'ALL' ||
     Boolean(dataInicioFilter) ||
     Boolean(dataFimFilter);
 
@@ -309,39 +460,23 @@ export default function Appointments() {
     setSearch('');
     setStatusFilter('ATIVAS');
     setMedicoFilter('ALL');
+    setMedicoFilterLabel('');
+    setEspecialidadeFilter('ALL');
     setDataInicioFilter('');
     setDataFimFilter('');
     setPage(0);
   };
 
-  const filteredAppointments = appointments;
-
-  const selectedPatientIdNum = Number(scheduleForm.idPaciente);
-  const activeReturnOriginIds = new Set(
-    activeConsultasForReturn
-      .map(c => c.consultaOrigemId)
-      .filter((id): id is number => id != null)
-  );
-  const eligibleOriginConsultas = selectedPatientIdNum
-    ? activeConsultasForReturn.filter(c => {
-        if (c.tipo !== 'NORMAL') return false;
-        if (c.status !== 'CONCLUIDA') return false;
-        if (c.idPaciente != null && c.idPaciente !== selectedPatientIdNum) return false;
-        if (activeReturnOriginIds.has(c.id)) return false;
-        const diffDays = (Date.now() - new Date(c.dataHora).getTime()) / (24 * 60 * 60 * 1000);
-        return diffDays <= 30;
-      })
-    : [];
-
   const isReturnSelected =
     Boolean(scheduleForm.consultaOrigemId) && scheduleForm.consultaOrigemId !== 'none';
 
-  const handlePacienteChange = (patientId: string) => {
+  const handlePacienteChange = (patientId: string, pat?: PacienteListagem) => {
     setScheduleForm(prev => ({
       ...prev,
       idPaciente: patientId,
+      pacienteLabel: pat ? `${pat.nome} — CPF: ${pat.cpf}` : '',
       consultaOrigemId: '',
-      ...(prev.consultaOrigemId && prev.consultaOrigemId !== 'none' ? { idMedico: '' } : {}),
+      ...(prev.consultaOrigemId && prev.consultaOrigemId !== 'none' ? { idMedico: '', medicoLabel: '' } : {}),
     }));
   };
 
@@ -354,7 +489,9 @@ export default function Appointments() {
     setScheduleForm(prev => ({
       ...prev,
       consultaOrigemId: value,
-      ...(origem?.idMedico != null ? { idMedico: String(origem.idMedico) } : {}),
+      ...(origem?.idMedico != null
+        ? { idMedico: String(origem.idMedico), medicoLabel: origem.nomeMedico }
+        : {}),
     }));
   };
 
@@ -374,6 +511,7 @@ export default function Appointments() {
         idPaciente: Number(scheduleForm.idPaciente),
         data: isoData,
         ...(scheduleForm.idMedico && scheduleForm.idMedico !== 'none' && { idMedico: Number(scheduleForm.idMedico) }),
+        ...(scheduleForm.duracaoMinutos && { duracaoMinutos: Number(scheduleForm.duracaoMinutos) }),
         ...(scheduleForm.prioridade && { prioridade: scheduleForm.prioridade }),
         ...(isReturnSelected && { consultaOrigemId: Number(scheduleForm.consultaOrigemId) }),
         ...(scheduleForm.convenioId && scheduleForm.convenioId !== 'none' && { convenioId: Number(scheduleForm.convenioId) }),
@@ -446,6 +584,8 @@ export default function Appointments() {
       dateInput: '',
       timeInput: '',
       idMedico: apt.idMedico != null ? String(apt.idMedico) : '',
+      medicoLabel: apt.nomeMedico,
+      duracaoMinutos: apt.duracaoMinutos ? String(apt.duracaoMinutos) : '',
       solicitadoPor: 'CLINICA',
       motivo: '',
     });
@@ -467,6 +607,7 @@ export default function Appointments() {
         novaData: isoData,
         solicitadoPor: rescheduleForm.solicitadoPor,
         ...(rescheduleForm.idMedico && { idMedico: Number(rescheduleForm.idMedico) }),
+        ...(rescheduleForm.duracaoMinutos && { duracaoMinutos: Number(rescheduleForm.duracaoMinutos) }),
         ...(rescheduleForm.motivo.trim() && { motivo: rescheduleForm.motivo.trim() }),
       };
       await consultasApi.reagendar(rescheduleTarget.id, payload);
@@ -518,16 +659,88 @@ export default function Appointments() {
     }
   };
 
-  const formatDateTime = (iso: string) => {
+  const formatDateTime = (iso: string, endIso?: string) => {
     const d = new Date(iso);
+    const startTime = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    const timeRange = endIso
+      ? `${startTime}–${new Date(endIso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+      : startTime;
     return {
       date: d.toLocaleDateString('pt-BR'),
-      time: d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
+      time: timeRange,
     };
   };
 
   const formatFullDateTime = (iso: string) =>
     new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+
+  const renderSlotPicker = (
+    slotsData: HorariosDisponiveisDia | null,
+    isLoading: boolean,
+    selectedTime: string,
+    onSelectTime: (hhmm: string) => void,
+  ) => {
+    if (isLoading) {
+      return (
+        <div className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 p-3 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          Calculando horários livres do médico...
+        </div>
+      );
+    }
+    if (!slotsData) return null;
+
+    if (slotsData.bloqueado && slotsData.horarios.length === 0) {
+      return (
+        <div className="flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50/70 p-3 text-xs text-amber-950">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-700" />
+          <span>{slotsData.motivoBloqueio || 'Médico sem horários disponíveis nesta data.'}</span>
+        </div>
+      );
+    }
+
+    const livresCount = slotsData.horarios.filter(s => s.disponivel).length;
+    return (
+      <div className="rounded-lg border border-border bg-muted/15 p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-foreground flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 text-primary" />
+            Horários disponíveis ({livresCount} livre{livresCount !== 1 ? 's' : ''} · {slotsData.duracaoMinutos} min)
+          </span>
+          {slotsData.motivoBloqueio && (
+            <span className="text-amber-700">{slotsData.motivoBloqueio}</span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1.5 max-h-36 overflow-y-auto">
+          {slotsData.horarios.map(slot => {
+            const hhmm = slot.inicio.slice(0, 5);
+            const isSelected = selectedTime === hhmm;
+            const title = slot.disponivel
+              ? `Selecionar ${hhmm}–${slot.fim.slice(0, 5)}`
+              : slot.motivoIndisponibilidade === 'BLOQUEADO'
+                ? 'Bloqueado (ausência/feriado)'
+                : slot.motivoIndisponibilidade === 'OCUPADO'
+                  ? 'Horário já ocupado'
+                  : 'Horário passado';
+            return (
+              <Button
+                key={slot.inicio}
+                type="button"
+                size="sm"
+                variant={isSelected ? 'default' : 'outline'}
+                disabled={!slot.disponivel}
+                title={title}
+                onClick={() => onSelectTime(hhmm)}
+                className="h-7 px-2.5 text-xs"
+              >
+                {hhmm}
+              </Button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <DashboardLayout>
@@ -535,95 +748,210 @@ export default function Appointments() {
         <PageHeader
           icon={Calendar}
           title="Consultas"
-          description="Agende, acompanhe o ciclo de atendimento e gerencie remarcações"
+          description="Agende, acompanhe a grade diária/semanal e gerencie o ciclo de atendimento"
           actionLabel="Nova consulta"
           onAction={allowWrite ? () => { setScheduleForm(emptyScheduleForm()); setIsScheduleOpen(true); } : undefined}
         />
 
         <Card className="border-border">
           <div className="p-6 space-y-4">
-            <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
-              <div className="flex-1">
-                <SearchInput
-                  placeholder="Buscar por paciente ou médico..."
-                  value={search}
-                  onChange={handleSearchChange}
-                />
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex rounded-lg border border-border bg-muted/30 p-1">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={viewMode === 'LISTA' ? 'default' : 'ghost'}
+                  onClick={() => setViewMode('LISTA')}
+                  className="h-8 px-3"
+                >
+                  <List className="mr-1.5 h-4 w-4" />
+                  Lista
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={viewMode === 'DIA' ? 'default' : 'ghost'}
+                  onClick={() => setViewMode('DIA')}
+                  className="h-8 px-3"
+                >
+                  <CalendarDays className="mr-1.5 h-4 w-4" />
+                  Dia
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={viewMode === 'SEMANA' ? 'default' : 'ghost'}
+                  onClick={() => setViewMode('SEMANA')}
+                  className="h-8 px-3"
+                >
+                  <CalendarRange className="mr-1.5 h-4 w-4" />
+                  Semana
+                </Button>
               </div>
-              <div className="w-full lg:w-56">
-                <Label className="sr-only" htmlFor="statusFilter">Filtrar por status</Label>
-                <Select value={statusFilter} onValueChange={handleStatusFilterChange}>
-                  <SelectTrigger id="statusFilter" aria-label="Filtrar por status">
-                    <SelectValue placeholder="Filtrar por status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="ATIVAS">Ativas na agenda (padrão)</SelectItem>
-                    <SelectItem value="TODAS">Todas (inclui encerradas)</SelectItem>
-                    {allStatusConsultas.map(status => (
-                      <SelectItem key={status} value={status}>
-                        {statusConsultaLabel[status]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              {allowWrite && (
-                <div className="w-full lg:w-56">
-                  <Label className="sr-only" htmlFor="medicoFilter">Filtrar por médico</Label>
-                  <Select value={medicoFilter} onValueChange={handleMedicoFilterChange}>
-                    <SelectTrigger id="medicoFilter" aria-label="Filtrar por médico">
-                      <SelectValue placeholder="Todos os médicos" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="ALL">Todos os médicos</SelectItem>
-                      {doctors.map(doc => (
-                        <SelectItem key={doc.id} value={String(doc.id)}>
-                          {doc.nome}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+
+              {viewMode !== 'LISTA' && (
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="calendarIncluirEncerradas"
+                    checked={calendarIncluirEncerradas}
+                    onCheckedChange={v => setCalendarIncluirEncerradas(Boolean(v))}
+                  />
+                  <Label htmlFor="calendarIncluirEncerradas" className="cursor-pointer text-xs text-muted-foreground">
+                    Incluir canceladas / ausentes / reagendadas
+                  </Label>
                 </div>
               )}
             </div>
 
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-              <div className="w-full sm:w-44">
-                <Label className="mb-1 block text-xs text-muted-foreground" htmlFor="dataInicioFilter">
-                  Data inicial
-                </Label>
-                <Input
-                  id="dataInicioFilter"
-                  type="date"
-                  value={dataInicioFilter}
-                  onChange={e => { setDataInicioFilter(e.target.value); setPage(0); }}
-                />
-              </div>
-              <div className="w-full sm:w-44">
-                <Label className="mb-1 block text-xs text-muted-foreground" htmlFor="dataFimFilter">
-                  Data final
-                </Label>
-                <Input
-                  id="dataFimFilter"
-                  type="date"
-                  value={dataFimFilter}
-                  onChange={e => { setDataFimFilter(e.target.value); setPage(0); }}
-                />
-              </div>
-              {hasActiveFilters && (
-                <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
-                  Limpar filtros
-                </Button>
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
+              {viewMode === 'LISTA' && (
+                <>
+                  <div className="flex-1">
+                    <SearchInput
+                      placeholder="Buscar por paciente ou médico..."
+                      value={search}
+                      onChange={handleSearchChange}
+                    />
+                  </div>
+                  <div className="w-full lg:w-52">
+                    <Label className="sr-only" htmlFor="statusFilter">Filtrar por status</Label>
+                    <Select value={statusFilter} onValueChange={handleStatusFilterChange}>
+                      <SelectTrigger id="statusFilter" aria-label="Filtrar por status">
+                        <SelectValue placeholder="Filtrar por status" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ATIVAS">Ativas na agenda (padrão)</SelectItem>
+                        <SelectItem value="TODAS">Todas (inclui encerradas)</SelectItem>
+                        {allStatusConsultas.map(status => (
+                          <SelectItem key={status} value={status}>
+                            {statusConsultaLabel[status]}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </>
+              )}
+
+              {allowWrite && (
+                <>
+                  <div className="w-full lg:w-52">
+                    <Label className="sr-only" htmlFor="especialidadeFilter">Filtrar por especialidade</Label>
+                    <Select
+                      value={especialidadeFilter}
+                      onValueChange={v => { setEspecialidadeFilter(v); setPage(0); }}
+                    >
+                      <SelectTrigger id="especialidadeFilter" aria-label="Filtrar por especialidade">
+                        <SelectValue placeholder="Todas especialidades" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="ALL">Todas especialidades</SelectItem>
+                        {especialidades.map(esp => (
+                          <SelectItem key={esp.id} value={String(esp.id)}>
+                            {esp.nome}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="w-full lg:w-60">
+                    <Label className="sr-only" htmlFor="medicoFilter">Filtrar por médico</Label>
+                    <AsyncCombobox<MedicoListagem>
+                      id="medicoFilter"
+                      ariaLabel="Filtrar por médico"
+                      value={medicoFilter}
+                      selectedLabel={medicoFilterLabel}
+                      allowClear
+                      clearValue="ALL"
+                      clearLabel="Todos os médicos"
+                      placeholder="Todos os médicos"
+                      searchPlaceholder="Buscar médico..."
+                      fetcher={(q, p) => medicosApi.list(p, 20, q ? { q } : undefined)}
+                      getOptionValue={d => String(d.id)}
+                      getOptionLabel={d => d.nome}
+                      getOptionDescription={d => `${d.especialidade} · CRM ${d.crm}`}
+                      onChange={(val, med) => {
+                        setMedicoFilter(val);
+                        setMedicoFilterLabel(med ? med.nome : '');
+                        setPage(0);
+                      }}
+                    />
+                  </div>
+                </>
               )}
             </div>
+
+            {viewMode === 'LISTA' && (
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="w-full sm:w-44">
+                  <Label className="mb-1 block text-xs text-muted-foreground" htmlFor="dataInicioFilter">
+                    Data inicial
+                  </Label>
+                  <Input
+                    id="dataInicioFilter"
+                    type="date"
+                    value={dataInicioFilter}
+                    onChange={e => { setDataInicioFilter(e.target.value); setPage(0); }}
+                  />
+                </div>
+                <div className="w-full sm:w-44">
+                  <Label className="mb-1 block text-xs text-muted-foreground" htmlFor="dataFimFilter">
+                    Data final
+                  </Label>
+                  <Input
+                    id="dataFimFilter"
+                    type="date"
+                    value={dataFimFilter}
+                    onChange={e => { setDataFimFilter(e.target.value); setPage(0); }}
+                  />
+                </div>
+                {hasActiveFilters && (
+                  <Button type="button" variant="outline" size="sm" onClick={handleClearFilters}>
+                    Limpar filtros
+                  </Button>
+                )}
+              </div>
+            )}
           </div>
         </Card>
 
-        {loading ? (
+        {viewMode !== 'LISTA' ? (
+          <AgendaCalendarView
+            mode={viewMode}
+            anchorDate={calendarAnchorDate}
+            onNavigate={handleCalendarNavigate}
+            agenda={agendaPeriodo}
+            loading={loadingAgenda}
+            allowWrite={allowWrite}
+            isMedico={isMedico}
+            actionLoadingId={actionLoadingId}
+            onScheduleOnDate={dateIso => {
+              setScheduleForm(emptyScheduleForm(dateIso));
+              setIsScheduleOpen(true);
+            }}
+            onConfirmar={apt =>
+              void runDirectTransition(apt, () => consultasApi.confirmar(apt.id), 'Consulta confirmada com sucesso', 'Erro ao confirmar consulta')
+            }
+            onCheckIn={apt =>
+              void runDirectTransition(apt, () => consultasApi.checkIn(apt.id), 'Check-in registrado com sucesso', 'Erro ao registrar check-in')
+            }
+            onIniciar={apt =>
+              void runDirectTransition(apt, () => consultasApi.iniciar(apt.id), 'Atendimento iniciado', 'Erro ao iniciar atendimento')
+            }
+            onConcluir={apt =>
+              void runDirectTransition(apt, () => consultasApi.concluir(apt.id), 'Atendimento concluído', 'Erro ao concluir atendimento')
+            }
+            onReschedule={handleOpenReschedule}
+            onAbsence={handleOpenAbsence}
+            onCancel={handleOpenCancel}
+            onHistory={handleOpenHistory}
+          />
+        ) : loading ? (
           <Card className="border-border p-12 text-center text-muted-foreground">
             Carregando...
           </Card>
-        ) : filteredAppointments.length > 0 ? (
+        ) : appointments.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="overflow-x-auto">
               <Table>
@@ -632,7 +960,7 @@ export default function Appointments() {
                     <TableHead>Paciente</TableHead>
                     <TableHead>Médico</TableHead>
                     <TableHead>Data</TableHead>
-                    <TableHead>Hora</TableHead>
+                    <TableHead>Horário</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Prioridade</TableHead>
                     <TableHead>Tipo</TableHead>
@@ -640,8 +968,8 @@ export default function Appointments() {
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {filteredAppointments.map((apt) => {
-                    const { date, time } = formatDateTime(apt.dataHora);
+                  {appointments.map((apt) => {
+                    const { date, time } = formatDateTime(apt.dataHora, apt.dataHoraFim);
                     const status: StatusConsulta = apt.status ?? 'AGENDADA';
                     const busy = actionLoadingId === apt.id;
                     const canConfirm = allowWrite && status === 'AGENDADA';
@@ -658,7 +986,7 @@ export default function Appointments() {
                         <TableCell className="font-medium">{apt.nomePaciente}</TableCell>
                         <TableCell>{apt.nomeMedico}</TableCell>
                         <TableCell>{date}</TableCell>
-                        <TableCell>{time}</TableCell>
+                        <TableCell className="whitespace-nowrap">{time}</TableCell>
                         <TableCell>
                           <Badge variant={statusConsultaBadge[status]}>
                             {statusConsultaLabel[status]}
@@ -864,21 +1192,19 @@ export default function Appointments() {
               <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
                 <div className="sm:col-span-2">
                   <Label className="mb-1.5 block" htmlFor="idPaciente">Paciente *</Label>
-                  <Select
+                  <AsyncCombobox<PacienteListagem>
+                    id="idPaciente"
+                    ariaLabel="Paciente"
                     value={scheduleForm.idPaciente}
-                    onValueChange={handlePacienteChange}
-                  >
-                    <SelectTrigger id="idPaciente">
-                      <SelectValue placeholder="Selecione um paciente" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {patients.map(pat => (
-                        <SelectItem key={pat.id} value={String(pat.id)}>
-                          {pat.nome} — CPF: {pat.cpf}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    selectedLabel={scheduleForm.pacienteLabel}
+                    placeholder="Selecione um paciente"
+                    searchPlaceholder="Buscar paciente por nome ou CPF..."
+                    emptyMessage="Nenhum paciente encontrado."
+                    fetcher={(q, p) => pacientesApi.list(p, 20, q)}
+                    getOptionValue={pat => String(pat.id)}
+                    getOptionLabel={pat => `${pat.nome} — CPF: ${pat.cpf}`}
+                    onChange={handlePacienteChange}
+                  />
                 </div>
 
                 <div className="sm:col-span-2">
@@ -917,23 +1243,31 @@ export default function Appointments() {
                   <Label className="mb-1.5 block" htmlFor="idMedico">
                     Médico {isReturnSelected ? '(vinculado à consulta original)' : '(opcional — se não informado, o sistema escolhe)'}
                   </Label>
-                  <Select
+                  <AsyncCombobox<MedicoListagem>
+                    id="idMedico"
+                    ariaLabel="Médico"
                     value={scheduleForm.idMedico}
-                    onValueChange={v => setScheduleForm(p => ({ ...p, idMedico: v }))}
+                    selectedLabel={scheduleForm.medicoLabel}
                     disabled={isReturnSelected}
-                  >
-                    <SelectTrigger id="idMedico">
-                      <SelectValue placeholder="Qualquer médico disponível" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none">Qualquer médico disponível</SelectItem>
-                      {doctors.map(doc => (
-                        <SelectItem key={doc.id} value={String(doc.id)}>
-                          {doc.nome} — {doc.especialidade} (CRM {doc.crm})
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                    allowClear
+                    clearValue="none"
+                    clearLabel="Qualquer médico disponível"
+                    placeholder="Qualquer médico disponível"
+                    searchPlaceholder="Buscar médico por nome, CRM ou especialidade..."
+                    emptyMessage="Nenhum médico encontrado."
+                    fetcher={(q, p) => medicosApi.list(p, 20, q ? { q } : undefined)}
+                    getOptionValue={doc => String(doc.id)}
+                    getOptionLabel={doc => `${doc.nome} — ${doc.especialidade} (CRM ${doc.crm})`}
+                    getOptionDescription={doc => `Duração padrão: ${doc.duracaoConsultaMinutos ?? 30} min`}
+                    onChange={(v, doc) =>
+                      setScheduleForm(p => ({
+                        ...p,
+                        idMedico: v,
+                        medicoLabel: doc ? `${doc.nome} — ${doc.especialidade} (CRM ${doc.crm})` : '',
+                        duracaoMinutos: doc?.duracaoConsultaMinutos ? String(doc.duracaoConsultaMinutos) : '',
+                      }))
+                    }
+                  />
                   {isReturnSelected && (
                     <p className="mt-1.5 text-xs text-muted-foreground">
                       Retorno vinculado automaticamente ao médico da consulta original.
@@ -951,16 +1285,48 @@ export default function Appointments() {
                   />
                 </div>
                 <div>
-                  <Label className="mb-1.5 block" htmlFor="timeInput">Hora * (07:00 – 18:30)</Label>
+                  <Label className="mb-1.5 block" htmlFor="timeInput">Hora * (07:00 – 18:45)</Label>
                   <Input
                     id="timeInput"
                     type="time"
                     value={scheduleForm.timeInput}
                     onChange={e => setScheduleForm(p => ({ ...p, timeInput: e.target.value }))}
                     min="07:00"
-                    max="18:30"
+                    max="18:45"
                   />
                 </div>
+
+                {(loadingScheduleSlots || scheduleSlots) && (
+                  <div className="sm:col-span-2">
+                    {renderSlotPicker(
+                      scheduleSlots,
+                      loadingScheduleSlots,
+                      scheduleForm.timeInput,
+                      hhmm => setScheduleForm(p => ({ ...p, timeInput: hhmm })),
+                    )}
+                  </div>
+                )}
+
+                <div>
+                  <Label className="mb-1.5 block" htmlFor="duracaoMinutos">Duração (opcional)</Label>
+                  <Select
+                    value={scheduleForm.duracaoMinutos || 'default'}
+                    onValueChange={v => setScheduleForm(p => ({ ...p, duracaoMinutos: v === 'default' ? '' : v }))}
+                  >
+                    <SelectTrigger id="duracaoMinutos">
+                      <SelectValue placeholder="Padrão do médico (30 min)" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="default">Padrão do médico</SelectItem>
+                      {[15, 20, 30, 40, 45, 60, 90, 120].map(min => (
+                        <SelectItem key={min} value={String(min)}>
+                          {min} minutos
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+
                 <div>
                   <Label className="mb-1.5 block" htmlFor="prioridade">Prioridade</Label>
                   <Select
@@ -977,7 +1343,8 @@ export default function Appointments() {
                     </SelectContent>
                   </Select>
                 </div>
-                <div>
+
+                <div className="sm:col-span-2">
                   <Label className="mb-1.5 block" htmlFor="convenioId">Convênio</Label>
                   <Select
                     value={scheduleForm.convenioId}
@@ -1080,7 +1447,7 @@ export default function Appointments() {
 
       {/* Reschedule Modal */}
       <Dialog open={!!rescheduleTarget} onOpenChange={open => { if (!open && !rescheduling) setRescheduleTarget(null); }}>
-        <DialogContent className="sm:max-w-xl">
+        <DialogContent className="sm:max-w-xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Reagendar Consulta #{rescheduleTarget?.id}</DialogTitle>
             <DialogDescription>
@@ -1102,38 +1469,49 @@ export default function Appointments() {
                 />
               </div>
               <div>
-                <Label className="mb-1.5 block" htmlFor="rescheduleTime">Novo horário * (07:00 – 18:30)</Label>
+                <Label className="mb-1.5 block" htmlFor="rescheduleTime">Novo horário * (07:00 – 18:45)</Label>
                 <Input
                   id="rescheduleTime"
                   type="time"
                   value={rescheduleForm.timeInput}
                   onChange={e => setRescheduleForm(p => ({ ...p, timeInput: e.target.value }))}
                   min="07:00"
-                  max="18:30"
+                  max="18:45"
                 />
               </div>
             </div>
+
+            {(loadingRescheduleSlots || rescheduleSlots) &&
+              renderSlotPicker(
+                rescheduleSlots,
+                loadingRescheduleSlots,
+                rescheduleForm.timeInput,
+                hhmm => setRescheduleForm(p => ({ ...p, timeInput: hhmm })),
+              )}
 
             <div>
               <Label className="mb-1.5 block" htmlFor="rescheduleMedico">
                 Médico {rescheduleTarget?.tipo === 'RETORNO' ? '(fixo para retorno)' : ''}
               </Label>
-              <Select
+              <AsyncCombobox<MedicoListagem>
+                id="rescheduleMedico"
+                ariaLabel="Médico do reagendamento"
                 value={rescheduleForm.idMedico}
-                onValueChange={v => setRescheduleForm(p => ({ ...p, idMedico: v }))}
+                selectedLabel={rescheduleForm.medicoLabel}
                 disabled={rescheduleTarget?.tipo === 'RETORNO'}
-              >
-                <SelectTrigger id="rescheduleMedico">
-                  <SelectValue placeholder="Manter médico atual" />
-                </SelectTrigger>
-                <SelectContent>
-                  {doctors.map(doc => (
-                    <SelectItem key={doc.id} value={String(doc.id)}>
-                      {doc.nome} — {doc.especialidade}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                placeholder="Manter médico atual"
+                searchPlaceholder="Buscar médico..."
+                fetcher={(q, p) => medicosApi.list(p, 20, q ? { q } : undefined)}
+                getOptionValue={doc => String(doc.id)}
+                getOptionLabel={doc => `${doc.nome} — ${doc.especialidade}`}
+                onChange={(v, doc) =>
+                  setRescheduleForm(p => ({
+                    ...p,
+                    idMedico: v,
+                    medicoLabel: doc ? `${doc.nome} — ${doc.especialidade}` : '',
+                  }))
+                }
+              />
             </div>
 
             <div>

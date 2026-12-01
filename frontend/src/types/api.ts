@@ -90,6 +90,7 @@ export interface MedicoCadastro {
   crm: string
   especialidadeId: number
   endereco: EnderecoPayload
+  duracaoConsultaMinutos?: number
 }
 
 export interface MedicoAtualizacao {
@@ -97,6 +98,7 @@ export interface MedicoAtualizacao {
   nome?: string
   telefone?: string
   endereco?: Partial<EnderecoPayload>
+  duracaoConsultaMinutos?: number
 }
 
 export interface MedicoListagem {
@@ -105,6 +107,7 @@ export interface MedicoListagem {
   email: string
   crm: string
   especialidade: string
+  duracaoConsultaMinutos?: number
 }
 
 export interface MedicoDetalhamento extends MedicoListagem {
@@ -208,6 +211,7 @@ export interface ConsultaAgendamento {
   prioridade?: Prioridade
   consultaOrigemId?: number
   convenioId?: number
+  duracaoMinutos?: number
 }
 
 export interface ConsultaCancelamento {
@@ -221,6 +225,7 @@ export interface ConsultaReagendamento {
   idMedico?: number
   solicitadoPor: CanceladoPor
   motivo?: string
+  duracaoMinutos?: number
 }
 
 export interface ConsultaAusencia {
@@ -232,6 +237,8 @@ export interface ConsultaDetalhamento {
   idMedico: number
   idPaciente: number
   data: string
+  duracaoMinutos?: number
+  dataHoraFim?: string
   prioridade: Prioridade
   tipo: TipoConsulta
   status: StatusConsulta
@@ -343,11 +350,67 @@ export interface ConsultaListagem {
   idPaciente?: number
   nomePaciente: string
   dataHora: string
+  duracaoMinutos?: number
+  dataHoraFim?: string
   prioridade: Prioridade
   tipo: TipoConsulta
   status: StatusConsulta
   consultaOrigemId?: number | null
   consultaReagendadaDeId?: number | null
+}
+
+// --- Slots e Agenda Operacional ---
+export type MotivoIndisponibilidadeSlot = 'OCUPADO' | 'BLOQUEADO' | 'PASSADO'
+
+export interface SlotHorario {
+  inicio: string
+  fim: string
+  disponivel: boolean
+  motivoIndisponibilidade?: MotivoIndisponibilidadeSlot | null
+}
+
+export interface HorariosDisponiveisDia {
+  medicoId: number
+  nomeMedico: string
+  data: string
+  duracaoMinutos: number
+  bloqueado: boolean
+  motivoBloqueio?: string | null
+  horarios: SlotHorario[]
+}
+
+export type TipoBloqueioAgenda =
+  | 'FERIAS'
+  | 'FERIADO'
+  | 'CONGRESSO'
+  | 'AUSENCIA'
+  | 'BLOQUEIO_CLINICA'
+  | 'OUTROS'
+
+export interface BloqueioAgendaListagem {
+  id: number
+  medicoId?: number | null
+  nomeMedico?: string | null
+  global: boolean
+  inicio: string
+  fim: string
+  tipo: TipoBloqueioAgenda
+  motivo: string
+}
+
+export interface BloqueioAgendaCadastro {
+  medicoId?: number | null
+  inicio: string
+  fim: string
+  tipo: TipoBloqueioAgenda
+  motivo: string
+}
+
+export interface AgendaPeriodo {
+  dataInicio: string
+  dataFim: string
+  consultas: ConsultaListagem[]
+  bloqueios: BloqueioAgendaListagem[]
 }
 
 // --- Dashboards ---

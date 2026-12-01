@@ -1,6 +1,7 @@
 import api from './axios'
 import type {
   Page,
+  AgendaPeriodo,
   ConsultaAgendamento,
   ConsultaAusencia,
   ConsultaCancelamento,
@@ -8,6 +9,7 @@ import type {
   ConsultaListagem,
   ConsultaReagendamento,
   HistoricoStatusConsulta,
+  HorariosDisponiveisDia,
   StatusConsulta,
 } from '@/types/api'
 
@@ -16,8 +18,18 @@ export interface ConsultaListFilters {
   incluirEncerradas?: boolean
   q?: string
   medicoId?: number
+  especialidadeId?: number
+  pacienteId?: number
   dataInicio?: string
   dataFim?: string
+}
+
+export interface AgendaPeriodoFilters {
+  dataInicio: string
+  dataFim: string
+  medicoId?: number
+  especialidadeId?: number
+  incluirEncerradas?: boolean
 }
 
 export const consultasApi = {
@@ -31,8 +43,40 @@ export const consultasApi = {
           ...(filters?.incluirEncerradas ? { incluirEncerradas: true } : {}),
           ...(filters?.q && filters.q.trim() ? { q: filters.q.trim() } : {}),
           ...(filters?.medicoId != null ? { medicoId: filters.medicoId } : {}),
+          ...(filters?.especialidadeId != null ? { especialidadeId: filters.especialidadeId } : {}),
+          ...(filters?.pacienteId != null ? { pacienteId: filters.pacienteId } : {}),
           ...(filters?.dataInicio ? { dataInicio: filters.dataInicio } : {}),
           ...(filters?.dataFim ? { dataFim: filters.dataFim } : {}),
+        },
+      })
+      .then(r => r.data),
+
+  horariosDisponiveis: (
+    medicoId: number,
+    data: string,
+    duracaoMinutos?: number,
+    consultaIgnoradaId?: number,
+  ) =>
+    api
+      .get<HorariosDisponiveisDia>('/consultas/horarios-disponiveis', {
+        params: {
+          medicoId,
+          data,
+          ...(duracaoMinutos != null ? { duracaoMinutos } : {}),
+          ...(consultaIgnoradaId != null ? { consultaIgnoradaId } : {}),
+        },
+      })
+      .then(r => r.data),
+
+  agenda: (filters: AgendaPeriodoFilters) =>
+    api
+      .get<AgendaPeriodo>('/consultas/agenda', {
+        params: {
+          dataInicio: filters.dataInicio,
+          dataFim: filters.dataFim,
+          ...(filters.medicoId != null ? { medicoId: filters.medicoId } : {}),
+          ...(filters.especialidadeId != null ? { especialidadeId: filters.especialidadeId } : {}),
+          ...(filters.incluirEncerradas ? { incluirEncerradas: true } : {}),
         },
       })
       .then(r => r.data),

@@ -165,12 +165,38 @@ test.describe.serial('Jornada Clínica Smoke E2E (Usuários, CEP, Disponibilidad
     await expect(page.getByText(/Médico não possui disponibilidade cadastrada/i)).toBeVisible()
     await expect(apptDialog).toBeVisible()
 
-    // Ajusta para 10:00 (dentro da disponibilidade) e confirma o agendamento
-    await apptDialog.locator('#timeInput').fill('10:00')
+    // Ajusta para 10:00 clicando no slot livre calculado pelo backend e confirma o agendamento
+    await apptDialog.getByRole('button', { name: '10:00', exact: true }).click()
     await apptDialog.getByRole('button', { name: 'Agendar Consulta' }).click()
 
     await expect(apptDialog).toBeHidden()
     await expect(page.getByText('Consulta agendada com sucesso')).toBeVisible()
+
+    // Valida alternância para visão Semana e retorno para Lista
+    await page.getByRole('button', { name: 'Semana', exact: true }).click()
+    await expect(page.getByRole('button', { name: 'Hoje', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Lista', exact: true }).click()
+
+    // Valida bloqueio 409 ao tentar cadastrar bloqueio pontual sobre a consulta ativa das 10:00–10:30
+    await page.locator('aside nav').getByRole('link', { name: 'Disponibilidade' }).click()
+    await expect(page).toHaveURL(/\/availability$/)
+    await page.getByRole('tab', { name: /bloqueios pontuais/i }).click()
+    await page.getByRole('button', { name: 'Novo bloqueio' }).first().click()
+    const blockDialog = page.getByRole('dialog')
+    await blockDialog.locator('#bloqueioMedico').click()
+    await page.getByRole('option', { name: new RegExp(run.medicoNome) }).click()
+    await blockDialog.locator('#bloqueioDataInicio').fill(run.slot.dateInput)
+    await blockDialog.locator('#bloqueioHoraInicio').fill('09:30')
+    await blockDialog.locator('#bloqueioDataFim').fill(run.slot.dateInput)
+    await blockDialog.locator('#bloqueioHoraFim').fill('11:00')
+    await blockDialog.locator('#bloqueioMotivo').fill('Tentativa de bloqueio em horário ocupado')
+    await blockDialog.getByRole('button', { name: 'Cadastrar Bloqueio' }).click()
+    await expect(page.getByText(/Não é possível criar o bloqueio pois existem 1 consulta\(s\) ativa\(s\)/i)).toBeVisible()
+    await blockDialog.getByRole('button', { name: 'Cancelar' }).click()
+    await expect(blockDialog).toBeHidden()
+
+    await page.locator('aside nav').getByRole('link', { name: 'Consultas' }).click()
+    await expect(page).toHaveURL(/\/appointments$/)
 
     // Recepção avança o ciclo da consulta: AGENDADA -> CONFIRMADA -> CHECK_IN e valida histórico
     const apptRow = page.getByRole('row').filter({ hasText: run.pacienteNome }).filter({ hasText: run.medicoNome })

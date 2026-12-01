@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
+import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -29,12 +30,11 @@ export default function Certificates() {
   const { user } = useAuth();
   const isMedico = user?.role === 'ROLE_MEDICO';
 
-  const [patients, setPatients] = useState<PacienteListagem[]>([]);
+  const [selectedPatient, setSelectedPatient] = useState<PacienteListagem | null>(null);
   const [selectedPacienteId, setSelectedPacienteId] = useState('');
   const [prontuarios, setProntuarios] = useState<ProntuarioListagem[]>([]);
   const [selectedProntuarioId, setSelectedProntuarioId] = useState('');
   const [certs, setCerts] = useState<AtestadoListagem[]>([]);
-  const [loadingPatients, setLoadingPatients] = useState(false);
   const [loadingProntuarios, setLoadingProntuarios] = useState(false);
   const [loadingCerts, setLoadingCerts] = useState(false);
 
@@ -43,14 +43,6 @@ export default function Certificates() {
   const [cid10, setCid10] = useState('');
   const [observacoes, setObservacoes] = useState('');
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    setLoadingPatients(true);
-    pacientesApi.list(0, 100)
-      .then(r => setPatients(r.content))
-      .catch(() => toast.error('Erro ao carregar pacientes'))
-      .finally(() => setLoadingPatients(false));
-  }, []);
 
   useEffect(() => {
     setSelectedProntuarioId('');
@@ -107,7 +99,6 @@ export default function Certificates() {
     }
   };
 
-  const selectedPatient = patients.find(p => String(p.id) === selectedPacienteId);
   const selectedProntuario = prontuarios.find(p => String(p.id) === selectedProntuarioId);
   const formatDate = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
 
@@ -125,19 +116,23 @@ export default function Certificates() {
         <Card className="border-border">
           <div className={`grid grid-cols-1 gap-4 p-6 ${isMedico ? 'sm:grid-cols-2' : ''}`}>
             <div>
-              <Label className="mb-2 block">Paciente</Label>
-              <Select value={selectedPacienteId} onValueChange={setSelectedPacienteId} disabled={loadingPatients}>
-                <SelectTrigger>
-                  <SelectValue placeholder={loadingPatients ? 'Carregando...' : 'Selecione um paciente'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {patients.map(p => (
-                    <SelectItem key={p.id} value={String(p.id)}>
-                      {p.nome} - {p.cpf}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <Label className="mb-2 block" htmlFor="certPaciente">Paciente</Label>
+              <AsyncCombobox<PacienteListagem>
+                id="certPaciente"
+                ariaLabel="Paciente"
+                value={selectedPacienteId}
+                selectedLabel={selectedPatient ? `${selectedPatient.nome} - ${selectedPatient.cpf}` : ''}
+                placeholder="Selecione um paciente"
+                searchPlaceholder="Buscar paciente por nome ou CPF..."
+                emptyMessage="Nenhum paciente encontrado."
+                fetcher={(q, p) => pacientesApi.list(p, 20, q)}
+                getOptionValue={p => String(p.id)}
+                getOptionLabel={p => `${p.nome} - ${p.cpf}`}
+                onChange={(v, pat) => {
+                  setSelectedPacienteId(v);
+                  setSelectedPatient(pat ?? null);
+                }}
+              />
             </div>
 
             {isMedico && (

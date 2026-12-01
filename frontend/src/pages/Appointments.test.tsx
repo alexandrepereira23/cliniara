@@ -7,6 +7,7 @@ import { consultasApi } from '@/api/consultas'
 import { medicosApi } from '@/api/medicos'
 import { pacientesApi } from '@/api/pacientes'
 import { conveniosApi } from '@/api/convenios'
+import { especialidadesApi } from '@/api/especialidades'
 import { AuthContext } from '@/contexts/AuthContext'
 import { toast } from 'sonner'
 import type { Role } from '@/types/auth'
@@ -19,6 +20,8 @@ vi.mock('@/components/DashboardLayout', () => ({
 vi.mock('@/api/consultas', () => ({
   consultasApi: {
     list: vi.fn(),
+    horariosDisponiveis: vi.fn(),
+    agenda: vi.fn(),
     schedule: vi.fn(),
     cancel: vi.fn(),
     confirmar: vi.fn(),
@@ -49,6 +52,12 @@ vi.mock('@/api/convenios', () => ({
   },
 }))
 
+vi.mock('@/api/especialidades', () => ({
+  especialidadesApi: {
+    listAll: vi.fn(),
+  },
+}))
+
 vi.mock('sonner', () => ({
   toast: {
     error: vi.fn(),
@@ -60,6 +69,7 @@ const consultasMock = vi.mocked(consultasApi)
 const medicosMock = vi.mocked(medicosApi)
 const pacientesMock = vi.mocked(pacientesApi)
 const conveniosMock = vi.mocked(conveniosApi)
+const especialidadesMock = vi.mocked(especialidadesApi)
 const toastMock = vi.mocked(toast)
 
 function page<T>(content: T[]) {
@@ -137,6 +147,24 @@ describe('Appointments', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     consultasMock.list.mockResolvedValue(page([consultaConcluida, consultaAgendada]))
+    consultasMock.horariosDisponiveis.mockResolvedValue({
+      medicoId: 2,
+      nomeMedico: 'Dra. Ana Paula',
+      data: futureDateInput(5),
+      duracaoMinutos: 30,
+      bloqueado: false,
+      motivoBloqueio: null,
+      horarios: [
+        { inicio: '09:00:00', fim: '09:30:00', disponivel: true, motivoIndisponibilidade: null },
+        { inicio: '09:30:00', fim: '10:00:00', disponivel: false, motivoIndisponibilidade: 'OCUPADO' },
+      ],
+    })
+    consultasMock.agenda.mockResolvedValue({
+      dataInicio: futureDateInput(0),
+      dataFim: futureDateInput(0),
+      consultas: [consultaAgendada],
+      bloqueios: [],
+    })
     consultasMock.schedule.mockResolvedValue(detalhamentoMock)
     consultasMock.cancel.mockResolvedValue(undefined)
     consultasMock.confirmar.mockResolvedValue({ ...detalhamentoMock, status: 'CONFIRMADA' })
@@ -163,6 +191,7 @@ describe('Appointments', () => {
       { id: 7, nome: 'João Silva', email: 'joao@email.com', cpf: '12345678901' },
     ]))
     conveniosMock.listAll.mockResolvedValue([])
+    especialidadesMock.listAll.mockResolvedValue([{ id: 1, nome: 'Cardiologia' }])
   })
 
   it('vincula automaticamente o médico da consulta CONCLUIDA ao selecionar retorno e envia consultaOrigemId', async () => {
@@ -323,6 +352,45 @@ describe('Appointments', () => {
     await user.click(screen.getByRole('button', { name: /limpar filtros/i }))
     await waitFor(() => {
       expect(consultasMock.list).toHaveBeenLastCalledWith(0)
+    })
+  })
+
+  it('alterna para visão Dia/Semana consultando GET /consultas/agenda e permite escolher horário pela grade de slots', async () => {
+    const user = userEvent.setup()
+    renderWithRole('ROLE_FUNCIONARIO')
+
+    await screen.findByText('João Silva')
+
+    await user.click(screen.getByRole('button', { name: /^dia$/i }))
+    await waitFor(() => {
+      expect(consultasMock.agenda).toHaveBeenCalled()
+    })
+
+    await user.click(screen.getByRole('button', { name: /nova consulta/i }))
+    const dialog = await screen.findByRole('dialog')
+
+    await user.click(within(dialog).getByRole('combobox', { name: /^paciente$/i }))
+    await user.click(await screen.findByRole('option', { name: /João Silva/i }))
+
+    await user.click(within(dialog).getByRole('combobox', { name: /^médico$/i }))
+    await user.click(await screen.findByRole('option', { name: /Dra\. Ana Paula/i }))
+
+    const dateStr = futureDateInput(5)
+    fireEvent.change(within(dialog).getByLabelText(/data \*/i), { target: { value: dateStr } })
+
+    const slotLivre = await within(dialog).findByRole('button', { name: '09:00' })
+    const slotOcupado = within(dialog).getByRole('button', { name: '09:30' })
+    expect(slotOcupado).toBeDisabled()
+
+    await user.click(slotLivre)
+    await user.click(within(dialog).getByRole('button', { name: /agendar consulta/i }))
+
+    await waitFor(() => {
+      expect(consultasMock.schedule).toHaveBeenCalledWith({
+        idPaciente: 7,
+        idMedico: 2,
+        data: `${dateStr}T09:00:00`,
+      })
     })
   })
 })

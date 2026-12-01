@@ -12,6 +12,14 @@ export const authApi = {
   listUsers: (page = 0, size = 10) =>
     api.get<Page<UsuarioDetalhamento>>('/auth/usuarios', { params: { page, size } }).then((r) => r.data),
 
-  listMedicosDisponiveis: (page = 0, size = 100) =>
-    api.get<Page<MedicoDisponivelVinculoUsuario>>('/auth/medicos-disponiveis', { params: { page, size } }).then((r) => r.data),
+  listMedicosDisponiveis: (page = 0, size = 20, q?: string) =>
+    api
+      .get<Page<MedicoDisponivelVinculoUsuario>>('/auth/medicos-disponiveis', {
+        params: {
+          page,
+          size,
+          ...(q && q.trim() ? { q: q.trim() } : {}),
+        },
+      })
+      .then((r) => r.data),
 }

@@ -1,14 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { BrainCircuit, FileSearch, FileText, History, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
+import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { consultasApi } from '@/api/consultas';
 import { iaApi } from '@/api/ia';
@@ -29,34 +27,16 @@ const formatDateTime = (value: string) => new Date(value).toLocaleString('pt-BR'
 const formatDate = (value: string) => new Date(value).toLocaleDateString('pt-BR');
 
 export default function ClinicalAI() {
-  const [consultas, setConsultas] = useState<ConsultaListagem[]>([]);
-  const [prontuarios, setProntuarios] = useState<ProntuarioListagem[]>([]);
-  const [pacientes, setPacientes] = useState<PacienteListagem[]>([]);
-  const [loadingOptions, setLoadingOptions] = useState(true);
-
   const [consultaId, setConsultaId] = useState('');
+  const [consultaLabel, setConsultaLabel] = useState('');
   const [sintomas, setSintomas] = useState('');
   const [prontuarioId, setProntuarioId] = useState('');
+  const [prontuarioLabel, setProntuarioLabel] = useState('');
   const [anotacoes, setAnotacoes] = useState('');
   const [pacienteId, setPacienteId] = useState('');
+  const [pacienteLabel, setPacienteLabel] = useState('');
   const [resultado, setResultado] = useState<ResultadoIa | null>(null);
   const [loading, setLoading] = useState<'pre' | 'laudo' | 'resumo' | null>(null);
-
-  useEffect(() => {
-    setLoadingOptions(true);
-    Promise.all([
-      consultasApi.list(0, 100),
-      prontuariosApi.list(0, 100),
-      pacientesApi.list(0, 200),
-    ])
-      .then(([consultasPage, prontuariosPage, pacientesPage]) => {
-        setConsultas(consultasPage.content);
-        setProntuarios(prontuariosPage.content);
-        setPacientes(pacientesPage.content);
-      })
-      .catch(() => toast.error('Erro ao carregar opções clínicas'))
-      .finally(() => setLoadingOptions(false));
-  }, []);
 
   const gerarPreDiagnostico = async () => {
     const id = Number(consultaId);
@@ -125,19 +105,23 @@ export default function ClinicalAI() {
             </div>
             <div className="space-y-3">
               <div>
-                <Label>Consulta</Label>
-                <Select value={consultaId} onValueChange={setConsultaId} disabled={loadingOptions}>
-                  <SelectTrigger>
-                    <SelectValue placeholder={loadingOptions ? 'Carregando consultas...' : 'Selecione a consulta'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {consultas.map(consulta => (
-                      <SelectItem key={consulta.id} value={String(consulta.id)}>
-                        #{consulta.id} - {consulta.nomePaciente} com {consulta.nomeMedico} - {formatDateTime(consulta.dataHora)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="iaConsulta">Consulta</Label>
+                <AsyncCombobox<ConsultaListagem>
+                  id="iaConsulta"
+                  ariaLabel="Consulta"
+                  value={consultaId}
+                  selectedLabel={consultaLabel}
+                  placeholder="Selecione a consulta"
+                  searchPlaceholder="Buscar por paciente..."
+                  emptyMessage="Nenhuma consulta encontrada."
+                  fetcher={(q, p) => consultasApi.list(p, 20, q ? { q } : undefined)}
+                  getOptionValue={c => String(c.id)}
+                  getOptionLabel={c => `#${c.id} - ${c.nomePaciente} (${formatDateTime(c.dataHora)})`}
+                  onChange={(v, c) => {
+                    setConsultaId(v);
+                    setConsultaLabel(c ? `#${c.id} - ${c.nomePaciente} (${formatDateTime(c.dataHora)})` : '');
+                  }}
+                />
               </div>
               <div>
                 <Label htmlFor="sintomas">Sintomas</Label>
@@ -159,19 +143,23 @@ export default function ClinicalAI() {
             </div>
             <div className="space-y-3">
               <div>
-                <Label>Prontuário</Label>
-                <Select value={prontuarioId} onValueChange={setProntuarioId} disabled={loadingOptions}>
-                  <SelectTrigger>
-                    <SelectValue placeholder={loadingOptions ? 'Carregando prontuários...' : 'Selecione o prontuário'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {prontuarios.map(prontuario => (
-                      <SelectItem key={prontuario.id} value={String(prontuario.id)}>
-                        #{prontuario.id} - {prontuario.nomePaciente} - {prontuario.diagnostico} ({formatDate(prontuario.dataRegistro)})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="iaProntuario">Prontuário</Label>
+                <AsyncCombobox<ProntuarioListagem>
+                  id="iaProntuario"
+                  ariaLabel="Prontuário"
+                  value={prontuarioId}
+                  selectedLabel={prontuarioLabel}
+                  placeholder="Selecione o prontuário"
+                  searchPlaceholder="Buscar por paciente ou diagnóstico..."
+                  emptyMessage="Nenhum prontuário encontrado."
+                  fetcher={(q, p) => prontuariosApi.list(p, 20, q)}
+                  getOptionValue={pr => String(pr.id)}
+                  getOptionLabel={pr => `#${pr.id} - ${pr.nomePaciente} - ${pr.diagnostico} (${formatDate(pr.dataRegistro)})`}
+                  onChange={(v, pr) => {
+                    setProntuarioId(v);
+                    setProntuarioLabel(pr ? `#${pr.id} - ${pr.nomePaciente} - ${pr.diagnostico} (${formatDate(pr.dataRegistro)})` : '');
+                  }}
+                />
               </div>
               <div>
                 <Label htmlFor="anotacoes">Anotações</Label>
@@ -193,19 +181,23 @@ export default function ClinicalAI() {
             </div>
             <div className="space-y-3">
               <div>
-                <Label>Paciente</Label>
-                <Select value={pacienteId} onValueChange={setPacienteId} disabled={loadingOptions}>
-                  <SelectTrigger>
-                    <SelectValue placeholder={loadingOptions ? 'Carregando pacientes...' : 'Selecione o paciente'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {pacientes.map(paciente => (
-                      <SelectItem key={paciente.id} value={String(paciente.id)}>
-                        {paciente.nome} - {paciente.cpf}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="iaPaciente">Paciente</Label>
+                <AsyncCombobox<PacienteListagem>
+                  id="iaPaciente"
+                  ariaLabel="Paciente"
+                  value={pacienteId}
+                  selectedLabel={pacienteLabel}
+                  placeholder="Selecione o paciente"
+                  searchPlaceholder="Buscar paciente por nome ou CPF..."
+                  emptyMessage="Nenhum paciente encontrado."
+                  fetcher={(q, p) => pacientesApi.list(p, 20, q)}
+                  getOptionValue={pat => String(pat.id)}
+                  getOptionLabel={pat => `${pat.nome} - ${pat.cpf}`}
+                  onChange={(v, pat) => {
+                    setPacienteId(v);
+                    setPacienteLabel(pat ? `${pat.nome} - ${pat.cpf}` : '');
+                  }}
+                />
               </div>
               <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
                 A IA considera apenas dados clínicos que pertencem ao médico logado.

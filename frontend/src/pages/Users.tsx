@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
+import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -60,6 +61,7 @@ export default function Users() {
   const [totalPages, setTotalPages] = useState(0);
 
   const [doctors, setDoctors] = useState<MedicoDisponivelVinculoUsuario[]>([]);
+  const [selectedDoctorLabel, setSelectedDoctorLabel] = useState('');
   const [doctorLoadState, setDoctorLoadState] = useState<DoctorLoadState>('idle');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [formData, setFormData] = useState<FormState>(emptyForm());
@@ -92,8 +94,9 @@ export default function Users() {
   const fetchDoctors = async () => {
     setDoctorLoadState('loading');
     setFormData(p => ({ ...p, medicoId: '' }));
+    setSelectedDoctorLabel('');
     try {
-      const result = await authApi.listMedicosDisponiveis(0, 100);
+      const result = await authApi.listMedicosDisponiveis(0, 20);
       setDoctors(result.content);
       setDoctorLoadState(result.content.length > 0 ? 'success' : 'empty');
     } catch {
@@ -108,12 +111,14 @@ export default function Users() {
     }
     if (formData.role !== 'ROLE_MEDICO' && formData.medicoId) {
       setFormData(p => ({ ...p, medicoId: '' }));
+      setSelectedDoctorLabel('');
     }
   }, [formData.role, doctorLoadState, formData.medicoId]);
 
   const handleCloseModal = () => {
     setIsModalOpen(false);
     setFormData(emptyForm());
+    setSelectedDoctorLabel('');
   };
 
   const getApiMessage = (err: unknown, fallback: string) => {
@@ -121,6 +126,7 @@ export default function Users() {
     if (typeof data === 'string') return data;
     if (Array.isArray(data) && typeof data[0]?.mensagem === 'string') return data[0].mensagem;
     if (data && typeof data === 'object' && 'mensagem' in data && typeof data.mensagem === 'string') return data.mensagem;
+    if (data && typeof data === 'object' && 'erro' in data && typeof data.erro === 'string') return data.erro;
     return fallback;
   };
 
@@ -303,24 +309,24 @@ export default function Users() {
             {formData.role === 'ROLE_MEDICO' && (
               <div>
                 <Label className="mb-1.5 block" htmlFor="medicoId">Médico vinculado * (deve estar cadastrado primeiro)</Label>
-                <Select
+                <AsyncCombobox<MedicoDisponivelVinculoUsuario>
+                  id="medicoId"
+                  ariaLabel="Médico vinculado"
                   value={formData.medicoId}
+                  selectedLabel={selectedDoctorLabel}
                   disabled={medicoSelectDisabled}
-                  onValueChange={v => {
+                  placeholder={doctorLoadState === 'loading' ? 'Carregando médicos...' : 'Selecione o médico'}
+                  searchPlaceholder="Buscar por nome ou CRM..."
+                  emptyMessage="Nenhum médico disponível para vínculo."
+                  errorMessage="Erro ao carregar médicos disponíveis."
+                  fetcher={(q, p) => authApi.listMedicosDisponiveis(p, 20, q)}
+                  getOptionValue={d => String(d.id)}
+                  getOptionLabel={d => `${d.nome} (CRM ${d.crm})`}
+                  onChange={(v, doc) => {
                     setFormData(p => ({ ...p, medicoId: v }));
+                    setSelectedDoctorLabel(doc ? `${doc.nome} (CRM ${doc.crm})` : '');
                   }}
-                >
-                  <SelectTrigger id="medicoId" className="w-full">
-                    <SelectValue placeholder={doctorLoadState === 'loading' ? 'Carregando médicos...' : 'Selecione o médico'} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {doctors.map(d => (
-                      <SelectItem key={d.id} value={String(d.id)}>
-                        {d.nome} (CRM {d.crm})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                />
                 {doctorLoadState === 'loading' && (
                   <p className="text-xs text-muted-foreground mt-2">Carregando médicos disponíveis...</p>
                 )}
@@ -336,7 +342,9 @@ export default function Users() {
                   </div>
                 )}
                 <p className="text-xs text-muted-foreground mt-1">
-                  O médico precisa estar cadastrado em "Médicos" antes de vincular.
+                  {doctors.length > 0
+                    ? 'Digite nome ou CRM para pesquisar médicos sem usuário vinculado.'
+                    : 'O médico precisa estar cadastrado em "Médicos" antes de vincular.'}
                 </p>
               </div>
             )}

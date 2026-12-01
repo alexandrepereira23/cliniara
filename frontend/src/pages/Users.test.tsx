@@ -70,9 +70,29 @@ describe('Users', () => {
     await renderUsersAndOpenModal()
     await selecionarPerfil('Médico')
 
-    expect(authApiMock.listMedicosDisponiveis).toHaveBeenCalledWith(0, 100)
+    expect(authApiMock.listMedicosDisponiveis).toHaveBeenCalledWith(0, 20)
     await selecionarMedico(/Pedro Paulo Pinto \(CRM 1542\)/)
     expect(screen.getByRole('combobox', { name: /médico vinculado/i })).toHaveTextContent('Pedro Paulo Pinto')
+  })
+
+  it('permite pesquisar médico disponível por nome/CRM no servidor dentro do combobox', async () => {
+    const user = userEvent.setup()
+    authApiMock.listMedicosDisponiveis
+      .mockResolvedValueOnce(page([{ id: 10, nome: 'Pedro Paulo Pinto', crm: '1542' }]))
+      .mockResolvedValueOnce(page([{ id: 10, nome: 'Pedro Paulo Pinto', crm: '1542' }]))
+      .mockResolvedValueOnce(page([{ id: 22, nome: 'Dra. Helena Costa', crm: '8877' }]))
+
+    await renderUsersAndOpenModal()
+    await selecionarPerfil('Médico')
+
+    await user.click(screen.getByRole('combobox', { name: /médico vinculado/i }))
+    await user.type(screen.getByPlaceholderText(/buscar por nome ou crm/i), 'Helena')
+
+    await waitFor(() => {
+      expect(authApiMock.listMedicosDisponiveis).toHaveBeenCalledWith(0, 20, 'Helena')
+    })
+    await user.click(await screen.findByRole('option', { name: /Dra\. Helena Costa \(CRM 8877\)/ }))
+    expect(screen.getByRole('combobox', { name: /médico vinculado/i })).toHaveTextContent('Dra. Helena Costa')
   })
 
   it('distingue lista vazia de erro ao carregar médicos', async () => {
@@ -88,7 +108,7 @@ describe('Users', () => {
   it('exibe erro e permite tentar novamente quando a lista de médicos falha', async () => {
     authApiMock.listMedicosDisponiveis
       .mockRejectedValueOnce(new Error('falha'))
-      .mockResolvedValueOnce(page([{ id: 11, nome: 'Ana Maria', crm: '9999' }]))
+      .mockResolvedValue(page([{ id: 11, nome: 'Ana Maria', crm: '9999' }]))
 
     await renderUsersAndOpenModal()
     await selecionarPerfil('Médico')
@@ -98,7 +118,7 @@ describe('Users', () => {
     await userEvent.click(screen.getByRole('button', { name: /tentar novamente/i }))
 
     await selecionarMedico(/Ana Maria \(CRM 9999\)/)
-    expect(authApiMock.listMedicosDisponiveis).toHaveBeenCalledTimes(2)
+    expect(authApiMock.listMedicosDisponiveis).toHaveBeenCalledTimes(3)
   })
 
   it('mantém cadastrar desabilitado até selecionar médico válido e envia medicoId numérico', async () => {

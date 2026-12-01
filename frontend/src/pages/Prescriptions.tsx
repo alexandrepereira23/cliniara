@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
+import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -41,8 +42,7 @@ export default function Prescriptions() {
   const isMedico = user?.role === 'ROLE_MEDICO';
 
   // --- seleção ---
-  const [patients, setPatients] = useState<PacienteListagem[]>([]);
-  const [loadingPatients, setLoadingPatients] = useState(false);
+  const [selectedPaciente, setSelectedPaciente] = useState<PacienteListagem | null>(null);
   const [selectedPacienteId, setSelectedPacienteId] = useState('');
 
   const [prontuarios, setProntuarios] = useState<ProntuarioListagem[]>([]);
@@ -73,15 +73,6 @@ export default function Prescriptions() {
   const [tipo, setTipo] = useState<TipoPrescricao>('SIMPLES');
   const [itens, setItens] = useState<ItemPrescricaoCadastro[]>([emptyItem()]);
   const [saving, setSaving] = useState(false);
-
-  // carregar pacientes
-  useEffect(() => {
-    setLoadingPatients(true);
-    pacientesApi.list(0, 200)
-      .then(r => setPatients(r.content))
-      .catch(() => toast.error('Erro ao carregar pacientes'))
-      .finally(() => setLoadingPatients(false));
-  }, []);
 
   // carregar prontuários apenas para médico ao selecionar paciente
   useEffect(() => {
@@ -157,7 +148,6 @@ export default function Prescriptions() {
     }
   };
 
-  const selectedPaciente = patients.find(p => String(p.id) === selectedPacienteId);
   const selectedProntuario = prontuarios.find(p => String(p.id) === selectedProntuarioId);
 
   const formatDate = (iso: string) => new Date(iso).toLocaleDateString('pt-BR');
@@ -177,23 +167,23 @@ export default function Prescriptions() {
         <Card className="border-border">
           <div className={`p-6 grid grid-cols-1 gap-4 ${isMedico ? 'sm:grid-cols-2' : ''}`}>
             <div>
-              <Label className="mb-1.5 block">Paciente</Label>
-              <Select
+              <Label className="mb-1.5 block" htmlFor="prescPaciente">Paciente</Label>
+              <AsyncCombobox<PacienteListagem>
+                id="prescPaciente"
+                ariaLabel="Paciente"
                 value={selectedPacienteId}
-                onValueChange={setSelectedPacienteId}
-                disabled={loadingPatients}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={loadingPatients ? 'Carregando...' : 'Selecione o paciente'} />
-                </SelectTrigger>
-                <SelectContent>
-                  {patients.map(p => (
-                    <SelectItem key={p.id} value={String(p.id)}>
-                      {p.nome} — {p.cpf}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                selectedLabel={selectedPaciente ? `${selectedPaciente.nome} — ${selectedPaciente.cpf}` : ''}
+                placeholder="Selecione o paciente"
+                searchPlaceholder="Buscar paciente por nome ou CPF..."
+                emptyMessage="Nenhum paciente encontrado."
+                fetcher={(q, p) => pacientesApi.list(p, 20, q)}
+                getOptionValue={p => String(p.id)}
+                getOptionLabel={p => `${p.nome} — ${p.cpf}`}
+                onChange={(v, pat) => {
+                  setSelectedPacienteId(v);
+                  setSelectedPaciente(pat ?? null);
+                }}
+              />
             </div>
 
             {isMedico && (
