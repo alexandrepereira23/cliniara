@@ -409,15 +409,42 @@ Perfis de acesso (`Role` em `src/types/auth.ts`):
 
 ---
 
+## Alergias do Paciente (`src/api/alergias.ts`)
+
+### `GET /pacientes/{pacienteId}/alergias` (`ROLE_MEDICO`, `ROLE_AUDITOR`, `ROLE_GESTOR`)
+```ts
+// Bloqueado (403) para ROLE_FUNCIONARIO por sigilo LGPD.
+// Response 200 (AlergiaPaciente[]) — ordenado por gravidade (GRAVE -> MODERADA -> LEVE)
+Array<{ id: number, pacienteId: number, medicoId: number, nomeMedico: string, tipo: 'MEDICAMENTO'|'ALIMENTO'|'AMBIENTAL'|'OUTRO', substancia: string, gravidade: 'LEVE'|'MODERADA'|'GRAVE', observacoes?: string, criadoEm?: string }>
+```
+
+### `POST /pacientes/{pacienteId}/alergias` (`ROLE_MEDICO`) & `DELETE /pacientes/{pacienteId}/alergias/{alergiaId}` (`ROLE_MEDICO`)
+```ts
+// POST Request (AlergiaPacienteCadastro) -> 201 Created
+{ tipo: TipoAlergia, substancia: string, gravidade: GravidadeAlergia, observacoes?: string }
+// DELETE -> 204 No Content (exclusão lógica)
+```
+
+---
+
 ## Prontuários (`src/api/prontuarios.ts`)
 
 ### `POST /prontuarios` (`ROLE_MEDICO`)
 ```ts
-// Request (ProntuarioCadastro)
-{ consultaId: number, anamnese: string, diagnostico: string, cid10?: string, observacoes?: string }
+// Request (ProntuarioCadastro) — rascunho?: true permite salvamento parcial sem anamnese/diagnóstico
+{ consultaId: number, anamnese?: string, diagnostico?: string, cid10?: string, observacoes?: string, rascunho?: boolean }
 
 // Response 201 (ProntuarioDetalhamento)
-{ id: number, consultaId: number, nomeMedico: string, nomePaciente: string, anamnese: string, diagnostico: string, cid10?: string, observacoes?: string, dataRegistro: string }
+{ id: number, consultaId: number, nomeMedico: string, nomePaciente: string, anamnese?: string, diagnostico?: string, cid10?: string, observacoes?: string, dataRegistro: string, status: 'RASCUNHO'|'FINALIZADO', finalizadoEm?: string|null, podeEditar: boolean, adendos: AdendoProntuario[] }
+```
+
+### `GET /prontuarios/consulta/{consultaId}`, `PATCH /prontuarios/{id}/finalizar` e `POST /prontuarios/{id}/adendos`
+```ts
+// GET /prontuarios/consulta/{consultaId} (MEDICO*, AUDITOR, GESTOR) -> 200 ProntuarioDetalhamento | 404
+// PATCH /prontuarios/{id}/finalizar (MEDICO criador) -> 200 ProntuarioDetalhamento (400 se faltar anamnese/diagnóstico; 409 se já finalizado)
+// POST /prontuarios/{id}/adendos (MEDICO criador, somente FINALIZADO)
+// Request: { conteudo: string } -> 200 ProntuarioDetalhamento com adendos[] atualizado
+```
 ```
 
 ### `GET /prontuarios?page=0&size=10&q=` (`ROLE_AUDITOR` / `ROLE_GESTOR` / `ROLE_MEDICO`)

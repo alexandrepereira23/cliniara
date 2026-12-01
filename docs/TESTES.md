@@ -6,12 +6,12 @@ Este documento registra a estrategia de testes, comandos de validacao e pendenci
 
 Validado nesta revisao documental:
 
-- Backend (unitários / `@WebMvcTest` / H2): **300 testes passando** com `./mvnw test` em `backend/`.
-- Backend (integração MySQL 8.0 real com Testcontainers, `*IT.java`): **5 testes** (`FlywaySchemaValidationMySqlIT`, `AgendaOperacionalMySqlIT`, `VinculoMedicoUsuarioConcorrenciaMySqlIT`) executados via `./mvnw verify` (requer Docker; obrigatório no CI `ubuntu-latest`).
-- Frontend: **52 testes passando** em 14 arquivos com `npm test` em `frontend/`.
+- Backend (unitários / `@WebMvcTest` / H2): **331 testes passando** com `./mvnw test` em `backend/`.
+- Backend (integração MySQL 8.0 real com Testcontainers, `*IT.java`): **6 testes** (`FlywaySchemaValidationMySqlIT`, `AgendaOperacionalMySqlIT`, `AtendimentoIntegradoMySqlIT`, `VinculoMedicoUsuarioConcorrenciaMySqlIT`) executados via `./mvnw verify` (requer Docker; obrigatório no CI `ubuntu-latest`).
+- Frontend: **57 testes passando** em 17 arquivos com `npm test` em `frontend/`.
 - Frontend audit: **0 vulnerabilidades** reportadas em `npm audit`.
-- E2E (Playwright + Chromium): **9 testes passando** com `npm run test:e2e` em `frontend/` (cobrindo também slots disponíveis, visão Dia/Semana e conflito `409` em bloqueio de agenda).
-- CI/CD (`.github/workflows/deploy.yml`): o job `test` executa `./mvnw --batch-mode verify` (unitários + Testcontainers MySQL 8.0), `npm test`, `npm run check` e `npm run build`; o job `e2e` (MySQL 8.0 real + Flyway `V1`–`V27`) executa `npm run test:e2e`. O `deploy` na VPS depende dos dois (`needs: [test, e2e]`).
+- E2E (Playwright + Chromium): **9 testes passando** com `npm run test:e2e` em `frontend/` (cobrindo também Ficha Longitudinal do Paciente com RBAC/LGPD, Workspace Unificado de Atendimento com alergia/rascunho/receita/atestado/finalização/adendo, slots disponíveis, visão Semana e conflito `409` em bloqueio de agenda).
+- CI/CD (`.github/workflows/deploy.yml`): o job `test` executa `./mvnw --batch-mode verify` (unitários + Testcontainers MySQL 8.0), `npm test`, `npm run check` e `npm run build`; o job `e2e` (MySQL 8.0 real + Flyway `V1`–`V28`) executa `npm run test:e2e`. O `deploy` na VPS depende dos dois (`needs: [test, e2e]`).
 
 ## Comandos
 

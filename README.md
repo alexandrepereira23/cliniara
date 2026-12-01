@@ -15,7 +15,7 @@
     <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=1C1917" alt="React 19" />
     <img src="https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white" alt="TypeScript 5.6" />
     <img src="https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white" alt="MySQL 8.0" />
-    <img src="https://img.shields.io/badge/Testes-366_passando-4A7C59" alt="366 testes automatizados" />
+    <img src="https://img.shields.io/badge/Testes-403_passando-4A7C59" alt="403 testes automatizados" />
   </p>
 </div>
 
@@ -180,7 +180,7 @@ Principais variáveis lidas por `backend/.env`:
 | `ADMIN_LOGIN`, `ADMIN_PASSWORD` | Criação idempotente do `ROLE_ADMIN` inicial | `admin@cliniara.com`, `admin123` |
 | `CEP_API_BASE_URL`, `CEP_API_KEY` | URL e chave `X-API-Key` do serviço `Consultar-Cep` | `http://localhost:8081`, vazio |
 | `ANTHROPIC_API_KEY` | Chave para os endpoints `/ia/*` (opcional para subir a API) | vazio |
-| `RATE_LIMIT_MAX_REQUESTS` | Limite de tentativas em `POST /auth/login` a cada 15 min | `10` (`200` na suíte E2E) |
+| `RATE_LIMIT_MAX_REQUESTS` / `RATE_LIMIT_MAX_FLOOD_REQUESTS` | Limite em `POST /auth/login` a cada 15 min: falhas (`401`/`403`) e teto anti-flood | `10` / `100` (`200` no E2E) |
 
 > Nunca reutilize os valores de `backend/.env.example` fora do ambiente local. Para produção, consulte `.env.production.example` e [`docs/DEPLOY_VPS.md`](docs/DEPLOY_VPS.md).
 
@@ -221,14 +221,14 @@ Acesse `http://localhost:5173` e autentique-se inicialmente com o `ADMIN_LOGIN` 
 
 ## Qualidade e Testes Automatizados
 
-O repositório conta com **366 testes automatizados** distribuídos em quatro camadas:
+O repositório conta com **403 testes automatizados** distribuídos em quatro camadas:
 
 | Camada | Comando | Escopo Validado | Total |
 |---|---|---|---:|
-| **Backend Unitário & Slice (JUnit 5 + Mockito + H2)** | `cd backend && ./mvnw test` | Regras de agendamento por intervalo `[início, fim)`, bloqueios `409`, slots disponíveis, ciclo de 8 status, retornos, convênios, prontuário 24h, dashboards, ACL de CEP, auditoria AOP, filtros JWT/rate limit e `@WebMvcTest` nos 17 controllers | **300** |
-| **Backend Integração MySQL Real (Testcontainers)** | `cd backend && ./mvnw verify` | Migrations Flyway `V1`–`V27` com `ddl-auto=validate`, queries nativas e concorrência multithread com lock pessimista em MySQL 8.0 | **5** |
-| **Frontend (Vitest + Testing Library)** | `cd frontend && npm test` | `AsyncCombobox`, visão Dia/Semana, grade de slots, bloqueios `409`, interceptors Axios/401, sessão JWT, CEP, prontuários, auditoria LGPD e dashboards | **52** |
-| **End-to-End (Playwright + Chromium)** | `cd frontend && npm run test:e2e` | Jornada completa no navegador real: login/RBAC, CEP via stub autenticado, disponibilidade, slots, visão Semana, bloqueio `409`, ciclo completo, prontuário, prescrição e auditoria LGPD | **9** |
+| **Backend Unitário & Slice (JUnit 5 + Mockito + H2)** | `cd backend && ./mvnw test` | Regras de agendamento por intervalo `[início, fim)`, bloqueios `409`, slots disponíveis, ciclo de 8 status, retornos, convênios, prontuário rascunho/finalização/adendos 24h, alergias LGPD, `@CpfValido`, dashboards, ACL de CEP, auditoria AOP, filtros JWT/rate limit e `@WebMvcTest` nos 18 controllers | **331** |
+| **Backend Integração MySQL Real (Testcontainers)** | `cd backend && ./mvnw verify` | Migrations Flyway `V1`–`V28` com `ddl-auto=validate`, atendimento integrado ponta a ponta, queries nativas e concorrência multithread com lock pessimista em MySQL 8.0 | **6** |
+| **Frontend (Vitest + Testing Library)** | `cd frontend && npm test` | Workspace de atendimento, Ficha Longitudinal RBAC/LGPD, `cpf` real, `AsyncCombobox`, visão Dia/Semana, grade de slots, bloqueios `409`, interceptors Axios/401, sessão JWT, CEP, prontuários, auditoria LGPD e dashboards | **57** |
+| **End-to-End (Playwright + Chromium)** | `cd frontend && npm run test:e2e` | Jornada completa no navegador real: login/RBAC, CEP, Ficha Longitudinal, disponibilidade, slots, visão Semana, bloqueio `409`, Workspace de Atendimento (alergia, rascunho, prescrição, atestado, finalização, adendo) e auditoria LGPD | **9** |
 
 Verificações adicionais de tipagem e empacotamento no frontend:
 

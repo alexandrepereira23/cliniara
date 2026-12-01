@@ -46,23 +46,23 @@ npm run test:e2e   # Playwright; sobe backend e frontend sozinho (ver docs/TESTE
 ## Entry Points
 
 - `com.cliniara.api.ApiApplication` - main class
-- Controllers (17): `AutenticacaoController`, `MedicoController`, `MedicoConvenioController`, `PacientesController`, `ConsultaController`, `DisponibilidadeMedicoController`, `BloqueioAgendaController`, `ProntuarioController`, `PrescricaoController`, `AtestadoController`, `ConvenioController`, `ConvenioPacienteController`, `AuditoriaController`, `EspecialidadeController`, `IaController`, `EnderecoController`, `DashboardController`
+- Controllers (18): `AutenticacaoController`, `MedicoController`, `MedicoConvenioController`, `PacientesController`, `AlergiaPacienteController`, `ConsultaController`, `DisponibilidadeMedicoController`, `BloqueioAgendaController`, `ProntuarioController`, `PrescricaoController`, `AtestadoController`, `ConvenioController`, `ConvenioPacienteController`, `AuditoriaController`, `EspecialidadeController`, `IaController`, `EnderecoController`, `DashboardController`
 
 ## Migrations applied
 
-V1–V27 applied (next: V28)
+V1–V28 applied (next: V29)
 
 ## Tests
 
-300 unit/slice tests passing no backend (`./mvnw test`) + 5 Testcontainers MySQL 8.0 integration tests (`*IT.java` via `./mvnw verify`, obrigatório no CI).
-52 tests passing no frontend (`npm test` em `frontend/`).
+331 unit/slice tests passing no backend (`./mvnw test`) + 6 Testcontainers MySQL 8.0 integration tests (`*IT.java` via `./mvnw verify`, obrigatório no CI).
+57 tests passing no frontend (`npm test` em `frontend/`).
 9 E2E tests (Playwright, `frontend/e2e/`): `npm run test:e2e` from `frontend/`.
 CI workflow (`.github/workflows/deploy.yml`) runs backend unit + MySQL Testcontainers IT (`./mvnw verify`), frontend tests, `npm run check`, `npm run build` (job `test`) and the E2E suite against MySQL 8.0 (job `e2e`) on every push/PR to `main`; deploy requires both.
 
-- Unit/context/security/client: `ApiApplicationTests` (1), `ExclusaoLogicaPersistenciaIntegrationTest` (4), `AgendaDeConsultasTest` (43), `AgendaSlotsServiceTest` (2), `BloqueioAgendaServiceTest` (5), `MedicoServiceTest` (3), `ProntuarioServiceTest` (9), `EspecialidadeServiceTest` (8), `UsuarioServiceTest` (11), `IaServiceTest` (6), `DashboardServiceTest` (5), `BuscaUtilTest` (2), `AuditoriaProntuarioAspectTest` (2), `SecurityFillterTest` (4), `RateLimitFilterTest` (3), `ConsultaCepServiceTest` (10), `RestClientCepClientTest` (7)
-- Controller (`@WebMvcTest`): `ConsultaControllerTest` (21), `BloqueioAgendaControllerTest` (5), `MedicoControllerTest` (10), `PacientesControllerTest` (11), `ProntuarioControllerTest` (25), `PrescricaoControllerTest` (15), `AtestadoControllerTest` (10), `EspecialidadeControllerTest` (10), `AutenticacaoControllerTest` (18), `ConvenioControllerTest` (10), `ConvenioPacienteControllerTest` (6), `MedicoConvenioControllerTest` (6), `DisponibilidadeMedicoControllerTest` (9), `AuditoriaControllerTest` (4), `EnderecoControllerTest` (8), `DashboardControllerTest` (7)
-- Integration MySQL 8.0 (`*IT.java`, Testcontainers): `FlywaySchemaValidationMySqlIT` (2), `AgendaOperacionalMySqlIT` (2), `VinculoMedicoUsuarioConcorrenciaMySqlIT` (1)
-- Frontend (Vitest, `frontend/`: `npm test`): 52 testes em 14 arquivos (`FuncionarioDashboard.test.tsx` 7, `Users.test.tsx` 7, `Appointments.test.tsx` 7, `MedicalRecords.test.tsx` 6, `axios.test.ts` 5, `Doctors.cep.test.tsx` 3, `AuthContext.test.tsx` 3, `Login.test.tsx` 3, `AsyncCombobox.test.tsx` 2, `Audit.test.tsx` 2, `Patients.cep.test.tsx` 2, `cep.test.ts` 2, `GestorDashboard.test.tsx` 2, `Availability.test.tsx` 1)
+- Unit/context/security/client: `ApiApplicationTests` (1), `ExclusaoLogicaPersistenciaIntegrationTest` (4), `AgendaDeConsultasTest` (43), `AgendaSlotsServiceTest` (2), `BloqueioAgendaServiceTest` (5), `AlergiaPacienteServiceTest` (4), `CpfValidoValidatorTest` (4), `MedicoServiceTest` (3), `ProntuarioServiceTest` (15), `EspecialidadeServiceTest` (8), `UsuarioServiceTest` (11), `IaServiceTest` (6), `DashboardServiceTest` (5), `BuscaUtilTest` (2), `AuditoriaProntuarioAspectTest` (4), `SecurityFillterTest` (4), `RateLimitFilterTest` (5), `ConsultaCepServiceTest` (10), `RestClientCepClientTest` (7)
+- Controller (`@WebMvcTest`): `ConsultaControllerTest` (22), `BloqueioAgendaControllerTest` (5), `MedicoControllerTest` (10), `PacientesControllerTest` (12), `AlergiaPacienteControllerTest` (6), `ProntuarioControllerTest` (29), `PrescricaoControllerTest` (15), `AtestadoControllerTest` (11), `EspecialidadeControllerTest` (10), `AutenticacaoControllerTest` (18), `ConvenioControllerTest` (10), `ConvenioPacienteControllerTest` (6), `MedicoConvenioControllerTest` (6), `DisponibilidadeMedicoControllerTest` (9), `AuditoriaControllerTest` (4), `EnderecoControllerTest` (8), `DashboardControllerTest` (7)
+- Integration MySQL 8.0 (`*IT.java`, Testcontainers): `FlywaySchemaValidationMySqlIT` (2), `AgendaOperacionalMySqlIT` (2), `AtendimentoIntegradoMySqlIT` (1), `VinculoMedicoUsuarioConcorrenciaMySqlIT` (1)
+- Frontend (Vitest, `frontend/`: `npm test`): 57 testes em 17 arquivos (`FuncionarioDashboard.test.tsx` 7, `Users.test.tsx` 7, `Appointments.test.tsx` 7, `MedicalRecords.test.tsx` 6, `axios.test.ts` 5, `Doctors.cep.test.tsx` 3, `AuthContext.test.tsx` 3, `Login.test.tsx` 3, `AsyncCombobox.test.tsx` 2, `Audit.test.tsx` 2, `Patients.cep.test.tsx` 2, `PatientDetail.test.tsx` 2, `cep.test.ts` 2, `cpf.test.ts` 2, `GestorDashboard.test.tsx` 2, `Availability.test.tsx` 1, `AttendanceWorkspace.test.tsx` 1)
 - See `docs/TESTES.md` for full strategy
 
 ## Gotchas
@@ -78,4 +78,4 @@ CI workflow (`.github/workflows/deploy.yml`) runs backend unit + MySQL Testconta
 - `SecurityFillter` and `RateLimitFilter` have `FilterRegistrationBean` disabling auto-registration — never remove them (Spring Security 6.5+ requirement)
 - `ANTHROPIC_API_KEY` required for `/ia/*` endpoints — app starts without it but calls fail at runtime
 - IA endpoints are `ROLE_MEDICO` only — do not change to broader roles
-- `RATE_LIMIT_MAX_REQUESTS` (default `10`) controls the `POST /auth/login` rate limit; the E2E suite raises it to `200`. Keep the default in production
+- `RATE_LIMIT_MAX_REQUESTS` (default `10`, falhas `401`/`403` em 15 min) e `RATE_LIMIT_MAX_FLOOD_REQUESTS` (default `100`, teto anti-flood geral em 15 min) controlam o rate limit de `POST /auth/login`; logins válidos não consomem a cota de falhas. Keep the defaults in production

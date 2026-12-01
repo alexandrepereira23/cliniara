@@ -88,6 +88,9 @@ Este documento centraliza todas as regras de negócio implementadas na API, serv
 | 2 | `ROLE_MEDICO` lista e detalha apenas pacientes vinculados às suas consultas ativas | 403 |
 | 3 | `ROLE_AUDITOR` e `ROLE_GESTOR` têm leitura ampla para auditoria/gestão | — |
 | 4 | `ROLE_ADMIN` não acessa dados de pacientes por padrão | 403 |
+| 5 | CPF em novos cadastros (`POST /pacientes`) exige validação matemática real dos dois dígitos verificadores (`@CpfValido`, rejeitando sequências repetidas) | 400 |
+| 6 | `dataNascimento` é opcional (`@Past` quando informada) e expõe `idade` calculada na listagem e detalhamento | 400 |
+| 7 | Alergias e alertas clínicos (`/pacientes/{pacienteId}/alergias`) são gerenciados exclusivamente por `ROLE_MEDICO` (para pacientes vinculados), visíveis em leitura para `ROLE_AUDITOR`/`ROLE_GESTOR` e bloqueados para `ROLE_FUNCIONARIO` por sigilo LGPD | 403 |
 
 ---
 
@@ -99,7 +102,8 @@ Este documento centraliza todas as regras de negócio implementadas na API, serv
 | 2 | Cada consulta pode ter no máximo um prontuário | 409 — Prontuário já existe |
 | 3 | Apenas o médico que realizou a consulta pode criar o prontuário | 403 |
 | 4 | Apenas o médico que criou pode editar o prontuário | 403 |
-| 5 | Edição permitida somente dentro de 24h após o registro | 422 — Janela de edição expirada |
+| 5 | Prontuário suporta ciclo `RASCUNHO` (salvamento parcial e edição livre) → `FINALIZADO` (exige anamnese e diagnóstico; inicia janela de 24h de edição). Após 24h da finalização, edição direta é bloqueada | 400 / 409 / 422 |
+| 11 | Adendos (`POST /prontuarios/{id}/adendos`) são imutáveis, auditados via AOP e permitidos somente em prontuários `FINALIZADO` pelo médico responsável (prescrições e atestados podem ser emitidos tanto em `RASCUNHO` quanto em `FINALIZADO`) | 400 / 403 |
 | 6 | `ROLE_MEDICO` acessa apenas prontuários de suas próprias consultas | 403 |
 | 7 | `ROLE_FUNCIONARIO` não tem acesso a prontuários (sigilo clínico de anamnese, diagnóstico e CID-10) | 403 |
 | 8 | `ROLE_ADMIN` não acessa conteúdo clínico por padrão; acesso administrativo não implica acesso assistencial | 403 |
@@ -170,7 +174,7 @@ Este documento centraliza todas as regras de negócio implementadas na API, serv
 | 4 | `ROLE_AUDITOR` ou `ROLE_GESTOR` deve ser usado para leitura ampla de dados clínicos, auditoria LGPD e relatórios sensíveis |
 | 5 | Senhas armazenadas com BCrypt |
 | 6 | Token JWT expira conforme `TOKEN_EXPIRACAO_HORAS` (padrão: 2h) |
-| 7 | Rate limiting: máx. 10 requisições por IP em 15 min em `/auth/*` |
+| 7 | Rate limiting em `POST /auth/login`: máx. 10 tentativas falhas (`401`/`403`) por IP em 15 min + teto separado anti-flood de 100 requisições por IP em 15 min (logins `200 OK` não consomem a cota de falhas) |
 | 8 | Admin inicial criado automaticamente se não existir e `ADMIN_PASSWORD` estiver configurado |
 | 9 | `ROLE_ADMIN` pode criar `ROLE_FUNCIONARIO`, `ROLE_MEDICO`, `ROLE_AUDITOR` e `ROLE_GESTOR`; não pode criar outro `ROLE_ADMIN` pela API |
 | 10 | Ao criar `ROLE_MEDICO`, `medicoId` é obrigatório e deve apontar para médico ativo ainda sem usuário vinculado |

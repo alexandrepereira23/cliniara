@@ -53,11 +53,14 @@ Perfis recomendados para ambiente profissional:
 
 | Método | Endpoint | Descrição | Roles |
 |--------|----------|-----------|-------|
-| `POST` | `/pacientes` | Cadastrar paciente | FUNCIONARIO |
-| `GET` | `/pacientes` | Listar pacientes ativos (paginado; busca opcional `?q=` por nome, CPF ou e-mail) | FUNCIONARIO, AUDITOR/GESTOR; MEDICO apenas pacientes vinculados |
-| `GET` | `/pacientes/{id}` | Detalhar paciente | FUNCIONARIO, AUDITOR/GESTOR; MEDICO apenas pacientes vinculados |
-| `PUT` | `/pacientes` | Atualizar paciente (ID no body) | FUNCIONARIO |
+| `POST` | `/pacientes` | Cadastrar paciente (CPF com validação matemática `@CpfValido` e `dataNascimento` opcional) | FUNCIONARIO |
+| `GET` | `/pacientes` | Listar pacientes ativos (paginado; busca opcional `?q=` por nome, CPF ou e-mail; inclui `dataNascimento` e `idade`) | FUNCIONARIO, AUDITOR/GESTOR; MEDICO apenas pacientes vinculados |
+| `GET` | `/pacientes/{id}` | Detalhar paciente (inclui `dataNascimento` e `idade`) | FUNCIONARIO, AUDITOR/GESTOR; MEDICO apenas pacientes vinculados |
+| `PUT` | `/pacientes` | Atualizar paciente (ID no body, incluindo `dataNascimento`) | FUNCIONARIO |
 | `DELETE` | `/pacientes/{id}` | Inativar paciente (exclusão lógica) | FUNCIONARIO |
+| `GET` | `/pacientes/{pacienteId}/alergias` | Listar alergias e alertas clínicos ativos ordenados por gravidade (oculto para recepção — LGPD) | MEDICO (vinculado), AUDITOR, GESTOR |
+| `POST` | `/pacientes/{pacienteId}/alergias` | Registrar alergia estruturada (`tipo`, `substancia`, `gravidade`, `observacoes`) | MEDICO (vinculado) |
+| `DELETE` | `/pacientes/{pacienteId}/alergias/{alergiaId}` | Inativar alerta de alergia (exclusão lógica) | MEDICO (vinculado) |
 
 ---
 
@@ -69,6 +72,7 @@ Perfis recomendados para ambiente profissional:
 | `GET` | `/consultas` | Listar consultas paginadas (filtros opcionais `?q=`, `?status=`, `?incluirEncerradas=true`, `?medicoId=`, `?especialidadeId=`, `?pacienteId=`, `?dataInicio=`, `?dataFim=`) | FUNCIONARIO, AUDITOR/GESTOR, MEDICO* |
 | `GET` | `/consultas/horarios-disponiveis` | Calcular grade de horários (*slots*) livres, ocupados e bloqueados de um médico na data (`?medicoId=&data=&duracaoMinutos=&consultaIgnoradaId=`) | FUNCIONARIO, AUDITOR/GESTOR, MEDICO |
 | `GET` | `/consultas/agenda` | Consultar agenda operacional por período (diária/semanal, máx. 14 dias: `?dataInicio=&dataFim=&medicoId=&especialidadeId=&incluirEncerradas=`) com consultas e bloqueios | FUNCIONARIO, AUDITOR/GESTOR, MEDICO* |
+| `GET` | `/consultas/{id}` | Detalhar consulta para acompanhamento ou abertura do Workspace de Atendimento | FUNCIONARIO, AUDITOR/GESTOR, MEDICO* |
 | `GET` | `/consultas/{id}/historico` | Listar trilha cronológica de transições de status (quem, quando e motivo) | FUNCIONARIO, AUDITOR/GESTOR, MEDICO* |
 | `PATCH` | `/consultas/{id}/confirmar` | Confirmar consulta (`AGENDADA → CONFIRMADA`) | FUNCIONARIO |
 | `PATCH` | `/consultas/{id}/check-in` | Registrar chegada (`AGENDADA \| CONFIRMADA → CHECK_IN`) | FUNCIONARIO |
@@ -138,11 +142,14 @@ Perfis recomendados para ambiente profissional:
 
 | Método | Endpoint | Descrição | Roles |
 |--------|----------|-----------|-------|
-| `POST` | `/prontuarios` | Criar prontuário vinculado a uma consulta | MEDICO (da consulta) |
-| `GET` | `/prontuarios/{id}` | Detalhar prontuário | AUDITOR/GESTOR, MEDICO* |
+| `POST` | `/prontuarios` | Criar prontuário vinculado a uma consulta (`rascunho=true` permite salvamento parcial; padrão `FINALIZADO`) | MEDICO (da consulta) |
+| `GET` | `/prontuarios/consulta/{consultaId}` | Buscar prontuário ativo vinculado à consulta (com adendos imutáveis) | AUDITOR/GESTOR, MEDICO* |
+| `GET` | `/prontuarios/{id}` | Detalhar prontuário (inclui `status`, `finalizadoEm`, `podeEditar` e `adendos`) | AUDITOR/GESTOR, MEDICO* |
 | `GET` | `/prontuarios/paciente/{id}` | Histórico clínico do paciente | AUDITOR/GESTOR, MEDICO* |
 | `GET` | `/prontuarios` | Listar prontuários ativos (paginado; busca opcional `?q=` por paciente, diagnóstico ou CID-10) | AUDITOR/GESTOR, MEDICO* |
-| `PUT` | `/prontuarios` | Editar prontuário (ID no body, janela de 24h) | MEDICO (criador, dentro de 24h) |
+| `PUT` | `/prontuarios` | Editar prontuário (livre em `RASCUNHO` ou dentro de 24h após finalização) | MEDICO (criador) |
+| `PATCH` | `/prontuarios/{id}/finalizar` | Finalizar prontuário em `RASCUNHO` (exige anamnese e diagnóstico) | MEDICO (criador) |
+| `POST` | `/prontuarios/{id}/adendos` | Adicionar adendo imutável a um prontuário `FINALIZADO` | MEDICO (criador) |
 | `DELETE` | `/prontuarios/{id}` | Inativar prontuário | AUDITOR/GESTOR |
 
 > *MEDICO vê apenas prontuários de suas próprias consultas. `ROLE_FUNCIONARIO` não tem acesso a prontuários (`403 Forbidden`).
@@ -184,6 +191,7 @@ Perfis recomendados para ambiente profissional:
 |--------|----------|-----------|-------|
 | `POST` | `/atestados` | Emitir atestado vinculado a um prontuário | MEDICO (do prontuário) |
 | `GET` | `/atestados/{id}` | Detalhar atestado | FUNCIONARIO (leitura operacional), AUDITOR/GESTOR, MEDICO* |
+| `GET` | `/atestados/prontuario/{prontuarioId}` | Listar atestados ativos vinculados a um prontuário | FUNCIONARIO (leitura operacional), AUDITOR/GESTOR, MEDICO* |
 | `GET` | `/atestados/paciente/{id}` | Histórico de atestados do paciente | FUNCIONARIO (leitura operacional), AUDITOR/GESTOR, MEDICO* |
 
 > *MEDICO vê apenas atestados vinculados aos seus prontuários.
@@ -304,5 +312,5 @@ Perfis recomendados para ambiente profissional:
   - **Regras de negócio, conflitos, JSON malformado, ordenação inválida, CEP e erro interno (HTTP 400 / 404 / 409 / 500 / 502 / 503):** objeto JSON único `{ "campo": "...", "mensagem": "..." }`.
   - **Credenciais inválidas / falha de autenticação (HTTP 401), conta inativa no login (`DisabledException` — HTTP 403) e acesso negado `@PreAuthorize` (HTTP 403):** texto simples (`"Credenciais inválidas"`, `"Falha na autenticação"`, `"Conta de usuário inativa"`, `"Acesso negado"`).
   - **Token inválido/expirado ou conta médica inativa no `SecurityFillter` (HTTP 401) e Rate Limit no `RateLimitFilter` (HTTP 429):** objeto JSON `{ "erro": "..." }`.
-- Rate limiting ativo em `POST /auth/login`: máx. 10 req/IP em 15 min → HTTP 429 (rotas administrativas autenticadas sob `/auth/*` não consomem essa cota).
+- Rate limiting ativo em `POST /auth/login`: máx. 10 tentativas **falhas** (`401`/`403`) por IP em 15 min + teto separado anti-flood de 100 req/IP em 15 min → HTTP 429 (logins bem-sucedidos não consomem a cota de falhas e rotas administrativas autenticadas sob `/auth/*` são isentas).
 - Documentação interativa disponível em `/swagger-ui.html` em desenvolvimento (`springdoc.swagger-ui.enabled=true`); desabilitada em produção na VPS (`SPRINGDOC_SWAGGER_UI_ENABLED=false`).

@@ -10,11 +10,6 @@ Este arquivo centraliza melhorias futuras, correcoes tecnicas mapeadas, pendenci
 
 ## Prioridade Media
 
-### Atendimento Integrado e Ficha do Paciente
-
-- Workspace unificado de atendimento medico (abrir consulta `EM_ATENDIMENTO`, consultar historico autorizado/alergias, registrar evolucao com rascunho/finalizacao/adendos e emitir receita/atestado no mesmo fluxo).
-- Pagina longitudinal do paciente com abas respeitando RBAC (Cadastro, Consultas, Historico clinico, Documentos, Convenios), data de nascimento/idade e validacao real de digitos do CPF.
-
 ### Formularios, UX e Acessibilidade
 
 - Padronizar estados de loading, vazio e erro de carregamento (diferenciando lista vazia de falha na API).
@@ -78,3 +73,4 @@ Este arquivo centraliza melhorias futuras, correcoes tecnicas mapeadas, pendenci
 - Code splitting por rota com `React.lazy` + `Suspense` em `App.tsx`, reduzindo o bundle principal do Vite de `667.87 kB` para `366.98 kB` (zero warnings de chunk > 500 kB).
 - Identidade visual oficial aplicada no frontend (logo horizontal, favicons e `site.webmanifest` em `frontend/public/`) e reescrita completa do `README.md` principal como vitrine de portfolio do **Cliniara**.
 - **Nivel 2 — Etapa 1 (Agenda Operacional, Seletores Pesquisaveis e Testcontainers MySQL `V27`):** duracao padrao configuravel por medico (`duracao_consulta_minutos`, padrao `30` min) + snapshot `duracao_minutos`/`data_hora_fim` em `consultas`, deteccao de conflito por intervalo `[inicio, fim)` para medico e paciente (permitindo multiplas consultas no mesmo dia sem sobreposicao) com lock pessimista (`SELECT ... FOR UPDATE` + locking read InnoDB), bloqueios pontuais e feriados (`/bloqueios-agenda` com protecao `409 Conflict`), calculo de horarios livres (`GET /consultas/horarios-disponiveis`) e agenda diaria/semanal (`GET /consultas/agenda`), componente `AsyncCombobox` com busca server-side e paginacao incremental (incluindo `GET /auth/medicos-disponiveis?q=`), e suite Testcontainers MySQL 8.0 (`*IT.java` via Maven Failsafe `./mvnw verify`, obrigatoria no CI).
+- **Nivel 2 — Etapa 2 (Atendimento Integrado e Ficha Longitudinal do Paciente `V28`):** `pacientes.data_nascimento` (opcional com idade calculada) e validacao matematica real de CPF (`@CpfValido` + utilitario no frontend), alergias estruturadas com protecao LGPD (`/pacientes/{id}/alergias`, bloqueadas para recepcao), ciclo de prontuario `RASCUNHO` -> `FINALIZADO` + tabela imutavel `prontuario_adendos` com auditoria AOP (`GET /prontuarios/consulta/{consultaId}`, `PATCH /prontuarios/{id}/finalizar`, `POST /prontuarios/{id}/adendos`), `GET /consultas/{id}`, `GET /atestados/prontuario/{prontuarioId}`, pagina **Ficha Longitudinal do Paciente** (`/patients/:id` com 5 abas respeitando RBAC/LGPD) e **Workspace Unificado de Atendimento Medico** (`/appointments/:id/attend`).
