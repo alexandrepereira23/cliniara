@@ -18,7 +18,7 @@ Perfis recomendados para ambiente profissional:
 | `POST` | `/auth/login` | Autenticar e obter JWT | Público |
 | `POST` | `/auth/cadastro` | Criar novo usuário operacional (`FUNCIONARIO`, `MEDICO`, `AUDITOR` ou `GESTOR`); `ROLE_MEDICO` exige `medicoId` livre | ADMIN |
 | `GET` | `/auth/usuarios` | Listar usuários cadastrados (paginado) | ADMIN |
-| `GET` | `/auth/medicos-disponiveis` | Listar médicos ativos ainda sem usuário vinculado (paginado, projeção mínima `id`/`nome`/`crm`), para o formulário de cadastro de usuário médico | ADMIN |
+| `GET` | `/auth/medicos-disponiveis` | Listar médicos ativos ainda sem usuário vinculado (paginado, busca opcional `?q=` por nome ou CRM, projeção mínima `id`/`nome`/`crm`) | ADMIN |
 
 ---
 
@@ -65,8 +65,10 @@ Perfis recomendados para ambiente profissional:
 
 | Método | Endpoint | Descrição | Roles |
 |--------|----------|-----------|-------|
-| `POST` | `/consultas` | Agendar consulta ou retorno (`consultaOrigemId` exige consulta `CONCLUIDA`) | FUNCIONARIO |
-| `GET` | `/consultas` | Listar consultas paginadas (filtros opcionais `?q=`, `?status=`, `?incluirEncerradas=true`, `?medicoId=`, `?dataInicio=`, `?dataFim=`) | FUNCIONARIO, AUDITOR/GESTOR, MEDICO* |
+| `POST` | `/consultas` | Agendar consulta ou retorno (intervalo `[início, fim)` com duração padrão do médico ou `duracaoMinutos` opcional; lock pessimista) | FUNCIONARIO |
+| `GET` | `/consultas` | Listar consultas paginadas (filtros opcionais `?q=`, `?status=`, `?incluirEncerradas=true`, `?medicoId=`, `?especialidadeId=`, `?pacienteId=`, `?dataInicio=`, `?dataFim=`) | FUNCIONARIO, AUDITOR/GESTOR, MEDICO* |
+| `GET` | `/consultas/horarios-disponiveis` | Calcular grade de horários (*slots*) livres, ocupados e bloqueados de um médico na data (`?medicoId=&data=&duracaoMinutos=&consultaIgnoradaId=`) | FUNCIONARIO, AUDITOR/GESTOR, MEDICO |
+| `GET` | `/consultas/agenda` | Consultar agenda operacional por período (diária/semanal, máx. 14 dias: `?dataInicio=&dataFim=&medicoId=&especialidadeId=&incluirEncerradas=`) com consultas e bloqueios | FUNCIONARIO, AUDITOR/GESTOR, MEDICO* |
 | `GET` | `/consultas/{id}/historico` | Listar trilha cronológica de transições de status (quem, quando e motivo) | FUNCIONARIO, AUDITOR/GESTOR, MEDICO* |
 | `PATCH` | `/consultas/{id}/confirmar` | Confirmar consulta (`AGENDADA → CONFIRMADA`) | FUNCIONARIO |
 | `PATCH` | `/consultas/{id}/check-in` | Registrar chegada (`AGENDADA \| CONFIRMADA → CHECK_IN`) | FUNCIONARIO |
@@ -75,6 +77,16 @@ Perfis recomendados para ambiente profissional:
 | `PATCH` | `/consultas/{id}/ausencia` | Registrar falta/no-show (`AGENDADA \| CONFIRMADA → AUSENTE`, data `<= hoje`) | FUNCIONARIO |
 | `POST` | `/consultas/{id}/reagendar` | Marcar atual como `REAGENDADA` e criar nova consulta vinculada (`consultaReagendadaDeId`) | FUNCIONARIO |
 | `DELETE` | `/consultas` | Cancelar consulta (`AGENDADA \| CONFIRMADA \| CHECK_IN → CANCELADA`; 24h apenas para `PACIENTE`) | FUNCIONARIO |
+
+---
+
+## Bloqueios Pontuais de Agenda e Feriados
+
+| Método | Endpoint | Descrição | Roles |
+|--------|----------|-----------|-------|
+| `POST` | `/bloqueios-agenda` | Cadastrar bloqueio pontual de médico ou feriado global (`medicoId=null` somente recepção). Retorna `409 Conflict` se houver consultas ativas no intervalo | FUNCIONARIO, MEDICO (própria agenda) |
+| `GET` | `/bloqueios-agenda` | Listar bloqueios ativos paginados (`?medicoId=&dataInicio=&dataFim=&apenasGlobais=`) | FUNCIONARIO, MEDICO*, AUDITOR/GESTOR |
+| `DELETE` | `/bloqueios-agenda/{id}` | Remover bloqueio de agenda (exclusão lógica) | FUNCIONARIO, MEDICO (própria agenda) |
 
 > *MEDICO vê apenas suas próprias consultas e históricos.
 
@@ -292,5 +304,5 @@ Perfis recomendados para ambiente profissional:
   - **Regras de negócio, conflitos, JSON malformado, ordenação inválida, CEP e erro interno (HTTP 400 / 404 / 409 / 500 / 502 / 503):** objeto JSON único `{ "campo": "...", "mensagem": "..." }`.
   - **Credenciais inválidas / falha de autenticação (HTTP 401), conta inativa no login (`DisabledException` — HTTP 403) e acesso negado `@PreAuthorize` (HTTP 403):** texto simples (`"Credenciais inválidas"`, `"Falha na autenticação"`, `"Conta de usuário inativa"`, `"Acesso negado"`).
   - **Token inválido/expirado ou conta médica inativa no `SecurityFillter` (HTTP 401) e Rate Limit no `RateLimitFilter` (HTTP 429):** objeto JSON `{ "erro": "..." }`.
-- Rate limiting ativo em `/auth/*`: máx. 10 req/IP em 15 min → HTTP 429.
+- Rate limiting ativo em `POST /auth/login`: máx. 10 req/IP em 15 min → HTTP 429 (rotas administrativas autenticadas sob `/auth/*` não consomem essa cota).
 - Documentação interativa disponível em `/swagger-ui.html` em desenvolvimento (`springdoc.swagger-ui.enabled=true`); desabilitada em produção na VPS (`SPRINGDOC_SWAGGER_UI_ENABLED=false`).

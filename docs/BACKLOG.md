@@ -10,22 +10,17 @@ Este arquivo centraliza melhorias futuras, correcoes tecnicas mapeadas, pendenci
 
 ## Prioridade Media
 
-### Otimizacao e Escalabilidade
+### Atendimento Integrado e Ficha do Paciente
 
-- Adicionar paginacao/busca pesquisavel nos seletores de formulario (incluindo `GET /auth/medicos-disponiveis`, pacientes e medicos no agendamento).
-- Criar testes de integracao com MySQL real / Testcontainers validando todas as migrations Flyway (`V1`–`V26`) e o lock pessimista de vinculo medico-usuario sob concorrencia real.
-
-### Agenda Operacional
-
-- Duracao padrao de consulta e deteccao de conflito por intervalo de tempo (nao apenas horario exato).
-- Visualizacao diaria e semanal por medico/especialidade.
-- Bloqueios pontuais de agenda, feriados e ausencias.
+- Workspace unificado de atendimento medico (abrir consulta `EM_ATENDIMENTO`, consultar historico autorizado/alergias, registrar evolucao com rascunho/finalizacao/adendos e emitir receita/atestado no mesmo fluxo).
+- Pagina longitudinal do paciente com abas respeitando RBAC (Cadastro, Consultas, Historico clinico, Documentos, Convenios), data de nascimento/idade e validacao real de digitos do CPF.
 
 ### Formularios, UX e Acessibilidade
 
 - Padronizar estados de loading, vazio e erro de carregamento (diferenciando lista vazia de falha na API).
 - Preservar dados digitados apos falhas de submissao e proteger rascunhos clinicos.
 - Criar tela dedicada de acesso negado (`403`).
+- Ocultar o item **Medicos** (`/doctors`) do menu lateral e restringir a rota `/doctors` no frontend para `ROLE_MEDICO` (redirecionando para `/`, mantendo `GET /medicos` no backend para uso interno em telas como Disponibilidade).
 - Revisar navegacao por teclado, foco, labels e contraste (alinhando badges de status ao Design System).
 
 ### Operacao em Producao (VPS)
@@ -82,3 +77,4 @@ Este arquivo centraliza melhorias futuras, correcoes tecnicas mapeadas, pendenci
 - Dashboards agregados no backend (`GET /dashboard/recepcao`, `GET /dashboard/medico`, `GET /dashboard/gestor`) com eliminacao da paginacao em loop e do teto de 100 consultas, alem da nova tela `GestorDashboard.tsx` (home `/` para `ROLE_GESTOR` sem dados clinicos individuais).
 - Code splitting por rota com `React.lazy` + `Suspense` em `App.tsx`, reduzindo o bundle principal do Vite de `667.87 kB` para `366.98 kB` (zero warnings de chunk > 500 kB).
 - Identidade visual oficial aplicada no frontend (logo horizontal, favicons e `site.webmanifest` em `frontend/public/`) e reescrita completa do `README.md` principal como vitrine de portfolio do **Cliniara**.
+- **Nivel 2 — Etapa 1 (Agenda Operacional, Seletores Pesquisaveis e Testcontainers MySQL `V27`):** duracao padrao configuravel por medico (`duracao_consulta_minutos`, padrao `30` min) + snapshot `duracao_minutos`/`data_hora_fim` em `consultas`, deteccao de conflito por intervalo `[inicio, fim)` para medico e paciente (permitindo multiplas consultas no mesmo dia sem sobreposicao) com lock pessimista (`SELECT ... FOR UPDATE` + locking read InnoDB), bloqueios pontuais e feriados (`/bloqueios-agenda` com protecao `409 Conflict`), calculo de horarios livres (`GET /consultas/horarios-disponiveis`) e agenda diaria/semanal (`GET /consultas/agenda`), componente `AsyncCombobox` com busca server-side e paginacao incremental (incluindo `GET /auth/medicos-disponiveis?q=`), e suite Testcontainers MySQL 8.0 (`*IT.java` via Maven Failsafe `./mvnw verify`, obrigatoria no CI).

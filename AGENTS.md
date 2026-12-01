@@ -13,9 +13,13 @@ docker compose --env-file backend/.env up -d db
 cd backend
 ./mvnw spring-boot:run
 
-# Run backend tests
+# Run backend tests (fast unit/slice/H2)
 cd backend
 ./mvnw test
+
+# Run backend tests + MySQL 8.0 Testcontainers IT (*IT.java, requires Docker)
+cd backend
+./mvnw verify
 
 # Run frontend dev server, tests, typecheck and build
 cd frontend
@@ -42,22 +46,23 @@ npm run test:e2e   # Playwright; sobe backend e frontend sozinho (ver docs/TESTE
 ## Entry Points
 
 - `com.cliniara.api.ApiApplication` - main class
-- Controllers (16): `AutenticacaoController`, `MedicoController`, `MedicoConvenioController`, `PacientesController`, `ConsultaController`, `DisponibilidadeMedicoController`, `ProntuarioController`, `PrescricaoController`, `AtestadoController`, `ConvenioController`, `ConvenioPacienteController`, `AuditoriaController`, `EspecialidadeController`, `IaController`, `EnderecoController`, `DashboardController`
+- Controllers (17): `AutenticacaoController`, `MedicoController`, `MedicoConvenioController`, `PacientesController`, `ConsultaController`, `DisponibilidadeMedicoController`, `BloqueioAgendaController`, `ProntuarioController`, `PrescricaoController`, `AtestadoController`, `ConvenioController`, `ConvenioPacienteController`, `AuditoriaController`, `EspecialidadeController`, `IaController`, `EnderecoController`, `DashboardController`
 
 ## Migrations applied
 
-V1–V26 applied (next: V27)
+V1–V27 applied (next: V28)
 
 ## Tests
 
-279 tests passing no backend. Run from `backend/`: `./mvnw test`
-47 tests passing no frontend. Run from `frontend/`: `npm test`
+300 unit/slice tests passing no backend (`./mvnw test`) + 5 Testcontainers MySQL 8.0 integration tests (`*IT.java` via `./mvnw verify`, obrigatório no CI).
+52 tests passing no frontend (`npm test` em `frontend/`).
 9 E2E tests (Playwright, `frontend/e2e/`): `npm run test:e2e` from `frontend/`.
-CI workflow (`.github/workflows/deploy.yml`) runs backend tests, frontend tests, `npm run check`, `npm run build` (job `test`) and the E2E suite against MySQL 8.0 (job `e2e`) on every push/PR to `main`; deploy requires both.
+CI workflow (`.github/workflows/deploy.yml`) runs backend unit + MySQL Testcontainers IT (`./mvnw verify`), frontend tests, `npm run check`, `npm run build` (job `test`) and the E2E suite against MySQL 8.0 (job `e2e`) on every push/PR to `main`; deploy requires both.
 
-- Unit/context/security/client: `ApiApplicationTests` (1), `ExclusaoLogicaPersistenciaIntegrationTest` (4), `AgendaDeConsultasTest` (40), `MedicoServiceTest` (3), `ProntuarioServiceTest` (9), `EspecialidadeServiceTest` (8), `UsuarioServiceTest` (11), `IaServiceTest` (6), `DashboardServiceTest` (5), `BuscaUtilTest` (2), `AuditoriaProntuarioAspectTest` (2), `SecurityFillterTest` (4), `ConsultaCepServiceTest` (10), `RestClientCepClientTest` (7)
-- Controller (`@WebMvcTest`): `ConsultaControllerTest` (19), `MedicoControllerTest` (10), `PacientesControllerTest` (11), `ProntuarioControllerTest` (25), `PrescricaoControllerTest` (15), `AtestadoControllerTest` (10), `EspecialidadeControllerTest` (10), `AutenticacaoControllerTest` (17), `ConvenioControllerTest` (10), `ConvenioPacienteControllerTest` (6), `MedicoConvenioControllerTest` (6), `DisponibilidadeMedicoControllerTest` (9), `AuditoriaControllerTest` (4), `EnderecoControllerTest` (8), `DashboardControllerTest` (7)
-- Frontend (Vitest, `frontend/`: `npm test`): 47 testes em 12 arquivos (`FuncionarioDashboard.test.tsx` 7, `Users.test.tsx` 6, `Appointments.test.tsx` 6, `MedicalRecords.test.tsx` 6, `axios.test.ts` 5, `Doctors.cep.test.tsx` 3, `AuthContext.test.tsx` 3, `Login.test.tsx` 3, `Audit.test.tsx` 2, `Patients.cep.test.tsx` 2, `cep.test.ts` 2, `GestorDashboard.test.tsx` 2)
+- Unit/context/security/client: `ApiApplicationTests` (1), `ExclusaoLogicaPersistenciaIntegrationTest` (4), `AgendaDeConsultasTest` (43), `AgendaSlotsServiceTest` (2), `BloqueioAgendaServiceTest` (5), `MedicoServiceTest` (3), `ProntuarioServiceTest` (9), `EspecialidadeServiceTest` (8), `UsuarioServiceTest` (11), `IaServiceTest` (6), `DashboardServiceTest` (5), `BuscaUtilTest` (2), `AuditoriaProntuarioAspectTest` (2), `SecurityFillterTest` (4), `RateLimitFilterTest` (3), `ConsultaCepServiceTest` (10), `RestClientCepClientTest` (7)
+- Controller (`@WebMvcTest`): `ConsultaControllerTest` (21), `BloqueioAgendaControllerTest` (5), `MedicoControllerTest` (10), `PacientesControllerTest` (11), `ProntuarioControllerTest` (25), `PrescricaoControllerTest` (15), `AtestadoControllerTest` (10), `EspecialidadeControllerTest` (10), `AutenticacaoControllerTest` (18), `ConvenioControllerTest` (10), `ConvenioPacienteControllerTest` (6), `MedicoConvenioControllerTest` (6), `DisponibilidadeMedicoControllerTest` (9), `AuditoriaControllerTest` (4), `EnderecoControllerTest` (8), `DashboardControllerTest` (7)
+- Integration MySQL 8.0 (`*IT.java`, Testcontainers): `FlywaySchemaValidationMySqlIT` (2), `AgendaOperacionalMySqlIT` (2), `VinculoMedicoUsuarioConcorrenciaMySqlIT` (1)
+- Frontend (Vitest, `frontend/`: `npm test`): 52 testes em 14 arquivos (`FuncionarioDashboard.test.tsx` 7, `Users.test.tsx` 7, `Appointments.test.tsx` 7, `MedicalRecords.test.tsx` 6, `axios.test.ts` 5, `Doctors.cep.test.tsx` 3, `AuthContext.test.tsx` 3, `Login.test.tsx` 3, `AsyncCombobox.test.tsx` 2, `Audit.test.tsx` 2, `Patients.cep.test.tsx` 2, `cep.test.ts` 2, `GestorDashboard.test.tsx` 2, `Availability.test.tsx` 1)
 - See `docs/TESTES.md` for full strategy
 
 ## Gotchas
@@ -73,4 +78,4 @@ CI workflow (`.github/workflows/deploy.yml`) runs backend tests, frontend tests,
 - `SecurityFillter` and `RateLimitFilter` have `FilterRegistrationBean` disabling auto-registration — never remove them (Spring Security 6.5+ requirement)
 - `ANTHROPIC_API_KEY` required for `/ia/*` endpoints — app starts without it but calls fail at runtime
 - IA endpoints are `ROLE_MEDICO` only — do not change to broader roles
-- `RATE_LIMIT_MAX_REQUESTS` (default `10`) controls the `/auth/*` rate limit; the E2E suite raises it to `200`. Keep the default in production
+- `RATE_LIMIT_MAX_REQUESTS` (default `10`) controls the `POST /auth/login` rate limit; the E2E suite raises it to `200`. Keep the default in production

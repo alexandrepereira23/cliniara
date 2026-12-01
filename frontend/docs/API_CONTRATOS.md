@@ -31,7 +31,7 @@ Perfis de acesso (`Role` em `src/types/auth.ts`):
 // Response 403 — usuário ROLE_MEDICO vinculado a médico inativado
 "Conta de usuário inativa"
 
-// Response 429 — RateLimitFilter em /auth/* (máx. 10 req/IP em 15 min)
+// Response 429 — RateLimitFilter em POST /auth/login (máx. 10 req/IP em 15 min)
 { erro: "Muitas tentativas. Aguarde 15 minutos antes de tentar novamente." }
 ```
 
@@ -266,7 +266,8 @@ Perfis de acesso (`Role` em `src/types/auth.ts`):
   data: string,                // ISO 8601: "2026-05-15T10:00:00"
   prioridade?: 'ROTINA' | 'PRIORITARIO' | 'URGENCIA',
   consultaOrigemId?: number,   // retorno em até 30 dias
-  convenioId?: number
+  convenioId?: number,
+  duracaoMinutos?: number      // opcional (15..120); herda duração padrão do médico
 }
 
 // Response 200 (DadosDetalhamentoConsulta)
@@ -275,6 +276,8 @@ Perfis de acesso (`Role` em `src/types/auth.ts`):
   idMedico: number,
   idPaciente: number,
   data: string,
+  duracaoMinutos: number,
+  dataHoraFim: string,
   prioridade: 'ROTINA' | 'PRIORITARIO' | 'URGENCIA',
   tipo: 'NORMAL' | 'RETORNO',
   status: StatusConsulta,
@@ -284,7 +287,7 @@ Perfis de acesso (`Role` em `src/types/auth.ts`):
 }
 ```
 
-### `GET /consultas?page=0&size=10&status=&incluirEncerradas=false&q=&medicoId=&dataInicio=&dataFim=` (`ROLE_FUNCIONARIO` / `ROLE_AUDITOR` / `ROLE_GESTOR` / `ROLE_MEDICO`)
+### `GET /consultas?page=0&size=10&status=&incluirEncerradas=false&q=&medicoId=&especialidadeId=&pacienteId=&dataInicio=&dataFim=` (`ROLE_FUNCIONARIO` / `ROLE_AUDITOR` / `ROLE_GESTOR` / `ROLE_MEDICO`)
 ```ts
 // Response 200 — Page<ConsultaListagem> (ROLE_MEDICO vê apenas suas consultas)
 {
@@ -295,6 +298,8 @@ Perfis de acesso (`Role` em `src/types/auth.ts`):
     idPaciente: number,
     nomePaciente: string,
     dataHora: string,
+    duracaoMinutos: number,
+    dataHoraFim: string,
     prioridade: 'ROTINA' | 'PRIORITARIO' | 'URGENCIA',
     tipo: 'NORMAL' | 'RETORNO',
     status: 'AGENDADA' | 'CONFIRMADA' | 'CHECK_IN' | 'EM_ATENDIMENTO' | 'CONCLUIDA' | 'CANCELADA' | 'AUSENTE' | 'REAGENDADA',
@@ -303,6 +308,19 @@ Perfis de acesso (`Role` em `src/types/auth.ts`):
   }>,
   ...
 }
+```
+
+### Slots Disponíveis, Agenda Diária/Semanal e Bloqueios Pontuais
+```ts
+// GET    /consultas/horarios-disponiveis?medicoId=&data=&duracaoMinutos=&consultaIgnoradaId=
+//        → 200 HorariosDisponiveisDia ({ medicoId, nomeMedico, data, duracaoMinutos, bloqueado, motivoBloqueio, horarios[] })
+// GET    /consultas/agenda?dataInicio=&dataFim=&medicoId=&especialidadeId=&incluirEncerradas=false (máx. 14 dias)
+//        → 200 AgendaPeriodo ({ dataInicio, dataFim, consultas[], bloqueios[] })
+// POST   /bloqueios-agenda (ROLE_FUNCIONARIO | ROLE_MEDICO próprio; retorna 409 se houver consultas ativas no intervalo)
+//        → 201 BloqueioAgendaListagem
+// GET    /bloqueios-agenda?page=0&size=20&medicoId=&dataInicio=&dataFim=&apenasGlobais=false
+//        → 200 Page<BloqueioAgendaListagem>
+// DELETE /bloqueios-agenda/{id} (ROLE_FUNCIONARIO | ROLE_MEDICO próprio) → 204
 ```
 
 ### Transições, Reagendamento e Histórico de Status
@@ -618,6 +636,6 @@ Utilitário principal: `extractApiError(err, fallback)` em `src/lib/utils.ts` + 
 | `404` | Vazio (`EntityNotFoundException`) ou `{ campo: "cep", mensagem }` | Tratado inline ou via fallback do `extractApiError` |
 | `409` | `{ campo: "conflito", mensagem }` | `extractApiError` exibe a mensagem específica do conflito |
 | `422` | Regra temporal clínica (ex.: janela de 24h do prontuário) | Exibe mensagem da API via toast |
-| `429` | `{ erro: "Muitas tentativas..." }` em `/auth/*` | Tratado no fluxo de login |
+| `429` | `{ erro: "Muitas tentativas..." }` em `POST /auth/login` | Tratado no fluxo de login |
 | `502` / `503` | `{ campo: "cep", mensagem }` na falha/indisponibilidade do CEP | Toast amigável mantendo preenchimento manual liberado |
 | `500` | `{ campo: "erro_interno", mensagem: "Ocorreu um erro interno..." }` | Toast de erro interno |

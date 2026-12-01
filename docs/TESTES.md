@@ -6,11 +6,12 @@ Este documento registra a estrategia de testes, comandos de validacao e pendenci
 
 Validado nesta revisao documental:
 
-- Backend: **279 testes passando** com `./mvnw test` em `backend/`.
-- Frontend: **47 testes passando** com `npm test` em `frontend/`.
-- Frontend audit: **0 vulnerabilidades** reportadas em `npm audit` (corrigido com seguranca via `npm audit fix`).
-- E2E (Playwright + Chromium): **9 testes passando** com `npm run test:e2e` em `frontend/` (validado localmente no modo H2; o modo MySQL + Flyway roda no CI).
-- CI/CD (`.github/workflows/deploy.yml`): o job `test` executa `./mvnw --batch-mode test`, `npm test`, `npm run check` e `npm run build`; o job `e2e` (MySQL 8.0 real + Flyway `V1`–`V26`) executa `npm run test:e2e`. O `deploy` na VPS depende dos dois (`needs: [test, e2e]`).
+- Backend (unitários / `@WebMvcTest` / H2): **300 testes passando** com `./mvnw test` em `backend/`.
+- Backend (integração MySQL 8.0 real com Testcontainers, `*IT.java`): **5 testes** (`FlywaySchemaValidationMySqlIT`, `AgendaOperacionalMySqlIT`, `VinculoMedicoUsuarioConcorrenciaMySqlIT`) executados via `./mvnw verify` (requer Docker; obrigatório no CI `ubuntu-latest`).
+- Frontend: **52 testes passando** em 14 arquivos com `npm test` em `frontend/`.
+- Frontend audit: **0 vulnerabilidades** reportadas em `npm audit`.
+- E2E (Playwright + Chromium): **9 testes passando** com `npm run test:e2e` em `frontend/` (cobrindo também slots disponíveis, visão Dia/Semana e conflito `409` em bloqueio de agenda).
+- CI/CD (`.github/workflows/deploy.yml`): o job `test` executa `./mvnw --batch-mode verify` (unitários + Testcontainers MySQL 8.0), `npm test`, `npm run check` e `npm run build`; o job `e2e` (MySQL 8.0 real + Flyway `V1`–`V27`) executa `npm run test:e2e`. O `deploy` na VPS depende dos dois (`needs: [test, e2e]`).
 
 ## Comandos
 

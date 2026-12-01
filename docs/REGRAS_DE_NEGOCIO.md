@@ -12,17 +12,26 @@ Este documento centraliza todas as regras de negócio implementadas na API, serv
 |---|-------|------|
 | 1 | Paciente deve existir e estar ativo | 400 — Paciente não existe ou está inativo |
 | 2 | Médico informado deve existir e estar ativo | 400 — Médico não existe ou está inativo |
-| 3 | Clínica funciona Seg–Sáb, das 07h às 19h | 400 — Horário fora do funcionamento |
+| 3 | Clínica funciona Seg–Sáb, das 07h às 19h (início `>= 07:00` e término `<= 19:00` no mesmo dia) | 400 — Horário fora do funcionamento / término excede 19:00 |
 | 4 | Antecedência mínima conforme prioridade: `ROTINA`=30min, `PRIORITARIO`=10min, `URGENCIA`=sem restrição | 400 — Antecedência mínima não respeitada |
-| 5 | Paciente não pode ter duas consultas no mesmo dia | 400 — Paciente já possui consulta no dia |
-| 6 | Médico informado deve ter disponibilidade no dia/horário | 400 — Médico sem disponibilidade cadastrada |
-| 7 | Médico não pode ter duas consultas no mesmo horário | 400 — Médico ocupado no horário |
-| 8 | Se médico não for informado, sistema escolhe aleatório com disponibilidade real | — |
-| 9 | Se não houver médico disponível, agendamento é recusado | 400 — Nenhum médico disponível |
+| 5 | Duração padrão herdada do médico (`duracaoConsultaMinutos`, padrão `30` min, faixa `15..120` min) com *override* opcional na consulta; `duracaoMinutos` e `dataHoraFim` são gravados como *snapshot* na consulta | 400 — Duração fora de 15..120 min |
+| 6 | Paciente pode ter múltiplas consultas no mesmo dia, desde que **não haja sobreposição de intervalo `[início, fim)`** (válido para consultas normais e retornos) | 400 — Paciente já possui consulta sobreposta neste horário |
+| 7 | Médico informado deve ter disponibilidade semanal cobrindo **todo o intervalo `[início, fim]`** e não possuir bloqueio pontual ou feriado global ativo no período | 400 — Sem disponibilidade / bloqueio de agenda |
+| 8 | Médico não pode ter duas consultas ativas sobrepostas no intervalo `[início, fim)`; agendamentos concorrentes no mesmo médico são serializados via lock pessimista (`SELECT ... FOR UPDATE` + locking read) | 400 — Médico ocupado no intervalo |
+| 9 | Se médico não for informado, sistema escolhe aleatório com disponibilidade real, sem bloqueios/conflitos no intervalo e compatível com `convenioId` (se informado) | 400 — Nenhum médico disponível |
 | 10 | Campo `prioridade` é opcional — omitido equivale a `ROTINA` | — |
 | 11 | Se `convenioId` for informado, o convênio deve existir, estar ativo e ser aceito pelo médico da consulta | 400 — Convênio não encontrado / inativo / médico não aceita |
 | 12 | Para convênio `TipoConvenio.PLANO`, o paciente deve possuir vínculo ativo (`convenio_pacientes`) e carteirinha não vencida na data da consulta (`validade == null` ou `validade >= dataConsulta`) | 400 — Sem vínculo ativo / carteirinha vencida |
 | 13 | Para convênio `TipoConvenio.PARTICULAR`, não é exigido vínculo de carteirinha em `convenio_pacientes` | — |
+
+### Bloqueios Pontuais de Agenda e Feriados (`/bloqueios-agenda`)
+
+| # | Regra | Erro |
+|---|-------|------|
+| 1 | `inicio` deve ser estritamente anterior a `fim` | 400 — Intervalo inválido |
+| 2 | `ROLE_FUNCIONARIO` pode criar/remover bloqueios de qualquer médico ativo ou bloqueios globais/feriados da clínica (`medicoId = null`) | 403 |
+| 3 | `ROLE_MEDICO` pode criar/remover apenas bloqueios da própria agenda (não pode criar feriados globais nem alterar agenda de outro médico) | 403 |
+| 4 | A criação de bloqueio é impedida se houver consultas ativas pendentes (`AGENDADA`, `CONFIRMADA`, `CHECK_IN`, `EM_ATENDIMENTO`) intersectando `[inicio, fim)` | 409 — Conflito com consultas ativas no período |
 
 ### Retorno de Consulta
 
