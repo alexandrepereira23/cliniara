@@ -25,11 +25,11 @@ class FlywaySchemaValidationMySqlIT extends AbstractMySqlIntegrationTest {
     @Autowired DisponibilidadeMedicoRepository disponibilidadeRepository;
 
     @Test
-    @DisplayName("deve aplicar todas as migrations Flyway V1-V27 em MySQL 8.0 real e validar schema JPA")
+    @DisplayName("deve aplicar todas as migrations Flyway V1-V28 em MySQL 8.0 real e validar schema JPA")
     void deveAplicarMigrationsEValidarSchemaReal() {
         var applied = flyway.info().applied();
-        assertThat(applied).hasSizeGreaterThanOrEqualTo(27);
-        assertThat(applied[applied.length - 1].getVersion().getVersion()).isEqualTo("27");
+        assertThat(applied).hasSizeGreaterThanOrEqualTo(28);
+        assertThat(applied[applied.length - 1].getVersion().getVersion()).isEqualTo("28");
     }
 
     @Test
