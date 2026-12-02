@@ -8,9 +8,9 @@ Validado nesta revisao documental:
 
 - Backend (unitários / `@WebMvcTest` / H2): **331 testes passando** com `./mvnw test` em `backend/`.
 - Backend (integração MySQL 8.0 real com Testcontainers, `*IT.java`): **6 testes** (`FlywaySchemaValidationMySqlIT`, `AgendaOperacionalMySqlIT`, `AtendimentoIntegradoMySqlIT`, `VinculoMedicoUsuarioConcorrenciaMySqlIT`) executados via `./mvnw verify` (requer Docker; obrigatório no CI `ubuntu-latest`).
-- Frontend: **57 testes passando** em 17 arquivos com `npm test` em `frontend/`.
+- Frontend: **67 testes passando** em 20 arquivos com `npm test` em `frontend/`.
 - Frontend audit: **0 vulnerabilidades** reportadas em `npm audit`.
-- E2E (Playwright + Chromium): **9 testes passando** com `npm run test:e2e` em `frontend/` (cobrindo também Ficha Longitudinal do Paciente com RBAC/LGPD, Workspace Unificado de Atendimento com alergia/rascunho/receita/atestado/finalização/adendo, slots disponíveis, visão Semana e conflito `409` em bloqueio de agenda).
+- E2E (Playwright + Chromium): **9 testes passando** com `npm run test:e2e` em `frontend/` (cobrindo também tela `403 — Acesso Negado` em rotas restritas, ocultação de Médicos para `ROLE_MEDICO`, Ficha Longitudinal do Paciente com RBAC/LGPD, Workspace Unificado de Atendimento com alergia/rascunho/receita/atestado/finalização/adendo, slots disponíveis, visão Semana e conflito `409` em bloqueio de agenda).
 - CI/CD (`.github/workflows/deploy.yml`): o job `test` executa `./mvnw --batch-mode verify` (unitários + Testcontainers MySQL 8.0), `npm test`, `npm run check` e `npm run build`; o job `e2e` (MySQL 8.0 real + Flyway `V1`–`V28`) executa `npm run test:e2e`. O `deploy` na VPS depende dos dois (`needs: [test, e2e]`).
 
 ## Comandos
@@ -139,16 +139,24 @@ Arquivos atuais de teste:
 |---|---:|---|
 | `frontend/src/api/cep.test.ts` | 2 | Cliente de CEP chama `/enderecos/cep/{cep}` e propaga erro |
 | `frontend/src/api/axios.test.ts` | 5 | Interceptor JWT, 401, 403 e login |
+| `frontend/src/lib/cpf.test.ts` | 2 | Validação matemática real (dígitos verificadores) e formatação de CPF |
 | `frontend/src/contexts/AuthContext.test.tsx` | 3 | Persistencia de sessao, limpeza em 401 e logout |
+| `frontend/src/hooks/useClinicalDraftGuard.test.ts` | 3 | Autosave de rascunho clinico em `sessionStorage`, recuperacao/descarte, limpeza LGPD no logout/`401` e `beforeunload` |
+| `frontend/src/components/AsyncCombobox.test.tsx` | 2 | Busca remota com debounce, paginacao incremental e tratamento de erro com retry |
+| `frontend/src/components/ErrorState.test.tsx` | 2 | Estado de erro padronizado (`role="alert"`) e acao `Tentar novamente` |
 | `frontend/src/components/dashboard/FuncionarioDashboard.test.tsx` | 7 | Dashboard agregado (`/dashboard/recepcao`), agenda do dia, badge/filtro de status, loading, erro e retry |
 | `frontend/src/components/dashboard/GestorDashboard.test.tsx` | 2 | Dashboard gerencial (`/dashboard/gestor`), KPIs agregados, troca de periodo (7/30/90d) e retry |
-| `frontend/src/pages/Appointments.test.tsx` | 6 | Retorno restrito a consulta `CONCLUIDA`, `canceladoPor`, confirmacao/reagendamento/historico, acoes do medico, filtros server-side (`q`/periodo) e modo leitura |
+| `frontend/src/pages/Appointments.test.tsx` | 7 | Retorno restrito a consulta `CONCLUIDA`, `canceladoPor`, confirmacao/reagendamento/historico, acoes do medico, filtros server-side (`q`/periodo), visao Dia/Semana e grade de slots |
+| `frontend/src/pages/AttendanceWorkspace.test.tsx` | 1 | Workspace de atendimento (rascunho, finalizacao, adendo imutavel e conclusao da consulta) |
 | `frontend/src/pages/Audit.test.tsx` | 2 | Trilha por prontuario com `recursoTipo`/`recursoId` e consulta direta por recurso clinico |
+| `frontend/src/pages/Availability.test.tsx` | 1 | Bloqueios pontuais na segunda aba e erro `409` ao bloquear periodo com consultas ativas |
 | `frontend/src/pages/Doctors.cep.test.tsx` | 3 | Busca de CEP no cadastro de medico |
+| `frontend/src/pages/Forbidden.test.tsx` | 3 | Tela `403 — Acesso Negado`, retorno por perfil (`/users`, `/audit`, `/`) e bloqueio via `RoleRoute` |
 | `frontend/src/pages/Login.test.tsx` | 3 | Token invalido, erro 401 de credenciais e 403 de conta inativa |
 | `frontend/src/pages/MedicalRecords.test.tsx` | 6 | Detalhamento, edicao em 24h, bloqueio pos-24h, inativacao por auditor, seletor restrito a `EM_ATENDIMENTO`/`CONCLUIDA` e busca server-side (`?q=`) |
-| `frontend/src/pages/Patients.cep.test.tsx` | 2 | Busca de CEP e payload sanitizado no cadastro de paciente |
-| `frontend/src/pages/Users.test.tsx` | 6 | Cadastro de usuarios e seletor de medicos disponiveis |
+| `frontend/src/pages/PatientDetail.test.tsx` | 2 | Ficha Longitudinal do Paciente com RBAC/LGPD (`ROLE_FUNCIONARIO` sem Historico Clinico/alergias vs `ROLE_MEDICO`) |
+| `frontend/src/pages/Patients.cep.test.tsx` | 4 | Busca de CEP, payload sanitizado, `ErrorState` com retry em falha de listagem e preservacao de campos no erro de cadastro |
+| `frontend/src/pages/Users.test.tsx` | 7 | Cadastro de usuarios e seletor pesquisavel de medicos disponiveis |
 
 ## Configuracoes de Teste
 

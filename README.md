@@ -15,7 +15,7 @@
     <img src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=1C1917" alt="React 19" />
     <img src="https://img.shields.io/badge/TypeScript-5.6-3178C6?logo=typescript&logoColor=white" alt="TypeScript 5.6" />
     <img src="https://img.shields.io/badge/MySQL-8.0-4479A1?logo=mysql&logoColor=white" alt="MySQL 8.0" />
-    <img src="https://img.shields.io/badge/Testes-403_passando-4A7C59" alt="403 testes automatizados" />
+    <img src="https://img.shields.io/badge/Testes-413_passando-4A7C59" alt="413 testes automatizados" />
   </p>
 </div>
 
@@ -49,7 +49,7 @@ flowchart LR
     C["Caddy 2 (HTTPS / TLS)"]
     API["Cliniara API (Spring Boot 3.5)"]
     CEP["API Consultar-Cep (Rede interna)"]
-    DB[("MySQL 8.0 (Flyway V1–V27)")]
+    DB[("MySQL 8.0 (Flyway V1–V28)")]
     IA["Anthropic Claude API"]
 
     U --> V
@@ -107,7 +107,7 @@ O controle de acesso separa administração técnica, operação de recepção, 
 |---|---|
 | Java + Spring Boot | Java 17 · Spring Boot `3.5.4` (Web, Validation, AOP) |
 | Segurança | Spring Security `6.5` · Auth0 `java-jwt` · BCrypt · Rate Limiting em `/auth/*` |
-| Persistência e Schema | Spring Data JPA · Hibernate · MySQL `8.0` · Flyway (`V1`–`V27`, `ddl-auto=validate`) |
+| Persistência e Schema | Spring Data JPA · Hibernate · MySQL `8.0` · Flyway (`V1`–`V28`, `ddl-auto=validate`) |
 | Integrações | Spring `RestClient` (ACL `Consultar-Cep` com timeouts e `X-API-Key`) · Anthropic Claude API |
 | Documentação e Testes | SpringDoc OpenAPI (Swagger UI em dev) · JUnit 5 · Mockito · H2 · Testcontainers (MySQL 8.0) |
 
@@ -124,7 +124,7 @@ O controle de acesso separa administração técnica, operação de recepção, 
 
 - **Local:** `docker-compose.yml` orquestrando MySQL 8.0, backend Spring Boot e frontend com Nginx.
 - **Produção:** frontend na **Vercel**; backend, API `Consultar-Cep`, MySQL e **Caddy 2** (HTTPS automático e reverse proxy `handle_path /api/*`) em **VPS Linux** via `docker-compose.prod.yml`.
-- **CI/CD (`.github/workflows/deploy.yml`):** executa testes backend, testes frontend, typecheck, build de produção (job `test`) e a suíte E2E Playwright contra MySQL 8.0 real + Flyway `V1`–`V26` (job `e2e`) antes de liberar o deploy via SSH na branch `main`.
+- **CI/CD (`.github/workflows/deploy.yml`):** executa testes backend, testes frontend, typecheck, build de produção (job `test`) e a suíte E2E Playwright contra MySQL 8.0 real + Flyway `V1`–`V28` (job `e2e`) antes de liberar o deploy via SSH na branch `main`.
 
 ---
 
@@ -133,12 +133,12 @@ O controle de acesso separa administração técnica, operação de recepção, 
 ```text
 cliniara/
 ├── backend/                     # API REST Spring Boot (pacote com.cliniara.api)
-│   ├── src/main/java/           # 16 controllers, domain, services, security, AOP e cliente CEP
-│   ├── src/main/resources/      # application.properties e migrations Flyway (V1–V26)
-│   └── src/test/                # 279 testes (unitários, @WebMvcTest e integração JPA/H2)
+│   ├── src/main/java/           # 18 controllers, domain, services, security, AOP e cliente CEP
+│   ├── src/main/resources/      # application.properties e migrations Flyway (V1–V28)
+│   └── src/test/                # 337 testes (331 unitários/@WebMvcTest/H2 + 6 Testcontainers MySQL)
 ├── frontend/                    # SPA React 19 + TypeScript + Vite 7
 │   ├── public/                  # Logo oficial, favicons e webmanifest
-│   ├── src/                     # Páginas lazy, dashboards por perfil, clientes de API, hooks e 47 testes Vitest
+│   ├── src/                     # Páginas lazy, dashboards por perfil, clientes de API, hooks e 67 testes Vitest
 │   ├── e2e/                     # 9 testes E2E Playwright + stub autenticado do serviço de CEP
 │   └── docs/                    # Arquitetura, Design System e contratos HTTP do frontend
 ├── deploy/                      # Caddyfile de produção (HTTPS reverso na VPS)
@@ -221,14 +221,14 @@ Acesse `http://localhost:5173` e autentique-se inicialmente com o `ADMIN_LOGIN` 
 
 ## Qualidade e Testes Automatizados
 
-O repositório conta com **403 testes automatizados** distribuídos em quatro camadas:
+O repositório conta com **413 testes automatizados** distribuídos em quatro camadas:
 
 | Camada | Comando | Escopo Validado | Total |
 |---|---|---|---:|
 | **Backend Unitário & Slice (JUnit 5 + Mockito + H2)** | `cd backend && ./mvnw test` | Regras de agendamento por intervalo `[início, fim)`, bloqueios `409`, slots disponíveis, ciclo de 8 status, retornos, convênios, prontuário rascunho/finalização/adendos 24h, alergias LGPD, `@CpfValido`, dashboards, ACL de CEP, auditoria AOP, filtros JWT/rate limit e `@WebMvcTest` nos 18 controllers | **331** |
 | **Backend Integração MySQL Real (Testcontainers)** | `cd backend && ./mvnw verify` | Migrations Flyway `V1`–`V28` com `ddl-auto=validate`, atendimento integrado ponta a ponta, queries nativas e concorrência multithread com lock pessimista em MySQL 8.0 | **6** |
-| **Frontend (Vitest + Testing Library)** | `cd frontend && npm test` | Workspace de atendimento, Ficha Longitudinal RBAC/LGPD, `cpf` real, `AsyncCombobox`, visão Dia/Semana, grade de slots, bloqueios `409`, interceptors Axios/401, sessão JWT, CEP, prontuários, auditoria LGPD e dashboards | **57** |
-| **End-to-End (Playwright + Chromium)** | `cd frontend && npm run test:e2e` | Jornada completa no navegador real: login/RBAC, CEP, Ficha Longitudinal, disponibilidade, slots, visão Semana, bloqueio `409`, Workspace de Atendimento (alergia, rascunho, prescrição, atestado, finalização, adendo) e auditoria LGPD | **9** |
+| **Frontend (Vitest + Testing Library)** | `cd frontend && npm test` | Workspace de atendimento, Ficha Longitudinal RBAC/LGPD, proteção de rascunho clínico + limpeza LGPD, tela `403`/`RoleRoute`, `ErrorState`/retry e preservação de formulários, `cpf` real, `AsyncCombobox`, visão Dia/Semana, grade de slots, bloqueios `409`, interceptors Axios/401, sessão JWT, CEP, prontuários, auditoria LGPD e dashboards | **67** |
+| **End-to-End (Playwright + Chromium)** | `cd frontend && npm run test:e2e` | Jornada completa no navegador real: login/RBAC (incluindo tela `403` e ocultação de Médicos para `ROLE_MEDICO`), CEP, Ficha Longitudinal, disponibilidade, slots, visão Semana, bloqueio `409`, Workspace de Atendimento (alergia, rascunho, prescrição, atestado, finalização, adendo) e auditoria LGPD | **9** |
 
 Verificações adicionais de tipagem e empacotamento no frontend:
 
