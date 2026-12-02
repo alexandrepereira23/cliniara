@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { Badge } from '@/components/Badge';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { AlergiasBanner } from '@/components/clinical/AlergiasBanner';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -96,6 +98,7 @@ export default function PatientDetail() {
 
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
 
   // Detalhes em modal
   const [prontuarioDetalhe, setProntuarioDetalhe] = useState<ProntuarioDetalhamento | null>(null);
@@ -149,7 +152,7 @@ export default function PatientDetail() {
     return () => {
       active = false;
     };
-  }, [pacienteId, allowClinical, allowConvenios, allowWrite]);
+  }, [pacienteId, allowClinical, allowConvenios, allowWrite, reloadTick]);
 
   const formatDateTime = (iso?: string | null) =>
     iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
@@ -245,11 +248,13 @@ export default function PatientDetail() {
         </div>
 
         {loading ? (
-          <Card className="p-12 text-center text-muted-foreground">Carregando ficha do paciente...</Card>
+          <LoadingState message="Carregando ficha do paciente..." />
         ) : errorMessage || !paciente ? (
-          <Card className="p-8 text-center">
-            <p className="text-sm text-destructive">{errorMessage ?? 'Paciente não encontrado.'}</p>
-          </Card>
+          <ErrorState
+            title="Não foi possível carregar a ficha do paciente"
+            description={errorMessage ?? 'Paciente não encontrado.'}
+            onRetry={() => setReloadTick(t => t + 1)}
+          />
         ) : (
           <>
             {allowClinical && (

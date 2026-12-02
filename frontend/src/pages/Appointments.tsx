@@ -5,6 +5,8 @@ import { SearchInput } from '@/components/SearchInput';
 import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Badge } from '@/components/Badge';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import {
   AgendaCalendarView,
   formatIsoDate,
@@ -225,9 +227,11 @@ export default function Appointments() {
   const [calendarAnchorDate, setCalendarAnchorDate] = useState<string>(() => formatIsoDate(new Date()));
   const [agendaPeriodo, setAgendaPeriodo] = useState<AgendaPeriodo | null>(null);
   const [loadingAgenda, setLoadingAgenda] = useState(false);
+  const [agendaError, setAgendaError] = useState<string | null>(null);
   const [calendarIncluirEncerradas, setCalendarIncluirEncerradas] = useState(false);
 
   const [appointments, setAppointments] = useState<ConsultaListagem[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [eligibleOriginConsultas, setEligibleOriginConsultas] = useState<ConsultaListagem[]>([]);
   const [convenios, setConvenios] = useState<ConvenioListagem[]>([]);
   const [especialidades, setEspecialidades] = useState<EspecialidadeListagem[]>([]);
@@ -300,6 +304,7 @@ export default function Appointments() {
       return;
     }
     setLoading(true);
+    setLoadError(null);
     try {
       const filters = buildListFilters(
         filter,
@@ -315,7 +320,9 @@ export default function Appointments() {
       setAppointments(appts.content);
       setTotalPages(appts.totalPages);
     } catch (err: any) {
-      toast.error(extractApiError(err, 'Erro ao carregar dados'));
+      const msg = extractApiError(err, 'Erro ao carregar consultas');
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -327,6 +334,7 @@ export default function Appointments() {
       : getWeekBounds(calendarAnchorDate);
 
     setLoadingAgenda(true);
+    setAgendaError(null);
     try {
       const res = await consultasApi.agenda({
         dataInicio: bounds.start,
@@ -337,7 +345,9 @@ export default function Appointments() {
       });
       setAgendaPeriodo(res);
     } catch (err) {
-      toast.error(extractApiError(err, 'Erro ao carregar agenda do período'));
+      const msg = extractApiError(err, 'Erro ao carregar agenda do período');
+      setAgendaError(msg);
+      toast.error(msg);
     } finally {
       setLoadingAgenda(false);
     }
@@ -919,7 +929,14 @@ export default function Appointments() {
         </Card>
 
         {viewMode !== 'LISTA' ? (
-          <AgendaCalendarView
+          agendaError ? (
+            <ErrorState
+              title="Não foi possível carregar a agenda do período"
+              description={agendaError}
+              onRetry={() => void fetchAgendaPeriodo()}
+            />
+          ) : (
+            <AgendaCalendarView
             mode={viewMode}
             anchorDate={calendarAnchorDate}
             onNavigate={handleCalendarNavigate}
@@ -949,10 +966,15 @@ export default function Appointments() {
             onCancel={handleOpenCancel}
             onHistory={handleOpenHistory}
           />
+          )
         ) : loading ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">
-            Carregando...
-          </Card>
+          <LoadingState message="Carregando consultas..." />
+        ) : loadError ? (
+          <ErrorState
+            title="Não foi possível carregar as consultas"
+            description={loadError}
+            onRetry={() => void fetchAppointments(page, statusFilter, debouncedSearch, medicoFilter, especialidadeFilter, dataInicioFilter, dataFimFilter)}
+          />
         ) : appointments.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="overflow-x-auto">

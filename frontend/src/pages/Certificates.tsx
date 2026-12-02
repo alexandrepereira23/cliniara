@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -37,6 +39,7 @@ export default function Certificates() {
   const [certs, setCerts] = useState<AtestadoListagem[]>([]);
   const [loadingProntuarios, setLoadingProntuarios] = useState(false);
   const [loadingCerts, setLoadingCerts] = useState(false);
+  const [certsError, setCertsError] = useState<string | null>(null);
 
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [diasAfastamento, setDiasAfastamento] = useState('');
@@ -57,11 +60,16 @@ export default function Certificates() {
   }, [isMedico, selectedPacienteId]);
 
   const fetchAtestados = () => {
-    if (!selectedPacienteId) { setCerts([]); return; }
+    if (!selectedPacienteId) { setCerts([]); setCertsError(null); return; }
     setLoadingCerts(true);
+    setCertsError(null);
     atestadosApi.listByPaciente(Number(selectedPacienteId))
       .then(r => setCerts(r.content))
-      .catch(() => toast.error('Erro ao carregar atestados'))
+      .catch(err => {
+        const msg = extractApiError(err, 'Erro ao carregar atestados');
+        setCertsError(msg);
+        toast.error(msg);
+      })
       .finally(() => setLoadingCerts(false));
   };
 
@@ -165,7 +173,13 @@ export default function Certificates() {
         </Card>
 
         {loadingCerts ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">Carregando...</Card>
+          <LoadingState message="Carregando atestados..." />
+        ) : certsError ? (
+          <ErrorState
+            title="Não foi possível carregar os atestados"
+            description={certsError}
+            onRetry={fetchAtestados}
+          />
         ) : selectedPacienteId && certs.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="px-6 py-3 border-b bg-muted/30">

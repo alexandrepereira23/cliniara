@@ -3,6 +3,8 @@ import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -94,6 +96,7 @@ export default function Doctors() {
 
   const [doctors, setDoctors] = useState<MedicoListagem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [search, setSearch] = useState('');
@@ -125,6 +128,7 @@ export default function Doctors() {
 
   const fetchDoctors = async (p = page, q = debouncedSearch, esp = especialidadeFilter) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const trimmed = q.trim();
       const especialidadeId = esp !== 'ALL' ? Number(esp) : undefined;
@@ -137,8 +141,10 @@ export default function Doctors() {
           : await medicosApi.list(p);
       setDoctors(result.content);
       setTotalPages(result.totalPages);
-    } catch {
-      toast.error('Erro ao carregar médicos');
+    } catch (err) {
+      const msg = extractApiError(err, 'Erro ao carregar médicos');
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -438,9 +444,13 @@ export default function Doctors() {
         </Card>
 
         {loading ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">
-            Carregando...
-          </Card>
+          <LoadingState message="Carregando médicos..." />
+        ) : loadError ? (
+          <ErrorState
+            title="Não foi possível carregar os médicos"
+            description={loadError}
+            onRetry={() => fetchDoctors(page, debouncedSearch, especialidadeFilter)}
+          />
         ) : filteredDoctors.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="overflow-x-auto">
@@ -466,18 +476,20 @@ export default function Doctors() {
                           <Button
                             variant="ghost"
                             size="sm"
+                            aria-label={`${allowWrite ? 'Gerenciar' : 'Ver'} convênios de ${doctor.nome}`}
                             title={allowWrite ? 'Gerenciar convênios' : 'Ver convênios'}
                             onClick={() => handleOpenConvenios(doctor)}
                           >
-                            <CreditCard className="h-4 w-4 text-primary" />
+                            <CreditCard className="h-4 w-4 text-primary" aria-hidden="true" />
                           </Button>
                           <Button
                             variant="ghost"
                             size="sm"
+                            aria-label={`${allowWrite ? 'Gerenciar' : 'Ver'} horários de ${doctor.nome}`}
                             title={allowWrite ? 'Gerenciar horários' : 'Ver horários'}
                             onClick={() => handleOpenHorarios(doctor)}
                           >
-                            <Clock className="h-4 w-4 text-primary" />
+                            <Clock className="h-4 w-4 text-primary" aria-hidden="true" />
                           </Button>
                           {allowWrite && (
                             <>
@@ -546,7 +558,7 @@ export default function Doctors() {
         )}
       </div>
 
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+      <Dialog open={isModalOpen} onOpenChange={open => { if (!open && !saving) setIsModalOpen(false); }}>
         <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingId ? 'Editar Médico' : 'Novo Médico'}</DialogTitle>

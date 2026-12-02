@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -57,6 +59,7 @@ const emptyForm = (): FormState => ({ login: '', senha: '', confirmarSenha: '', 
 export default function Users() {
   const [users, setUsers] = useState<UsuarioDetalhamento[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
 
@@ -76,11 +79,13 @@ export default function Users() {
 
   const fetchUsers = async (p = page) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const result = await authApi.listUsers(p);
       setUsers(result.content);
       setTotalPages(result.totalPages);
     } catch {
+      setLoadError('Não foi possível carregar os usuários cadastrados.');
       toast.error('Erro ao carregar usuários');
     } finally {
       setLoading(false);
@@ -197,9 +202,13 @@ export default function Users() {
         />
 
         {loading ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">
-            Carregando...
-          </Card>
+          <LoadingState message="Carregando usuários..." />
+        ) : loadError ? (
+          <ErrorState
+            title="Não foi possível carregar os usuários"
+            description={loadError}
+            onRetry={() => fetchUsers(page)}
+          />
         ) : users.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="overflow-x-auto">

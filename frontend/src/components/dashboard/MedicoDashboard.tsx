@@ -11,6 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { Badge } from '@/components/Badge';
+import { ErrorState } from '@/components/ErrorState';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -52,6 +53,7 @@ export function MedicoDashboard() {
   const [dashboard, setDashboard] = useState<DashboardMedico | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -76,7 +78,7 @@ export function MedicoDashboard() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadTick]);
 
   const formatTime = (iso: string) =>
     new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
@@ -139,11 +141,11 @@ export function MedicoDashboard() {
         </div>
 
         {error && (
-          <Card role="alert" className="border-destructive/40 bg-destructive/5">
-            <CardContent className="pt-6 text-sm text-destructive">
-              Não foi possível carregar os indicadores da sua agenda no momento.
-            </CardContent>
-          </Card>
+          <ErrorState
+            title="Não foi possível carregar os indicadores da sua agenda"
+            description="Verifique sua conexão e tente atualizar novamente."
+            onRetry={() => setReloadTick(t => t + 1)}
+          />
         )}
 
         {loading ? (

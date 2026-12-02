@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Badge } from '@/components/Badge';
 import { Button } from '@/components/ui/button';
@@ -112,6 +114,8 @@ export default function Availability() {
   // --- Aba 2: Bloqueios pontuais ---
   const [bloqueios, setBloqueios] = useState<BloqueioAgendaListagem[]>([]);
   const [loadingBloqueios, setLoadingBloqueios] = useState(false);
+  const [slotsError, setSlotsError] = useState<string | null>(null);
+  const [bloqueiosError, setBloqueiosError] = useState<string | null>(null);
   const [bloqueiosPage, setBloqueiosPage] = useState(0);
   const [bloqueiosTotalPages, setBloqueiosTotalPages] = useState(0);
   const [filterBloqueioMedicoId, setFilterBloqueioMedicoId] = useState('');
@@ -132,11 +136,16 @@ export default function Availability() {
 
   const fetchSlots = useCallback((medicoId: number) => {
     setLoading(true);
+    setSlotsError(null);
     disponibilidadeApi.list(medicoId)
       .then(data =>
         setSlots([...data].sort((a, b) => DIA_ORDER[a.diaSemana] - DIA_ORDER[b.diaSemana]))
       )
-      .catch(() => toast.error('Erro ao carregar disponibilidade'))
+      .catch(err => {
+        const msg = extractApiError(err, 'Erro ao carregar disponibilidade');
+        setSlotsError(msg);
+        toast.error(msg);
+      })
       .finally(() => setLoading(false));
   }, []);
 
@@ -157,6 +166,7 @@ export default function Availability() {
 
   const fetchBloqueios = useCallback(async (p = bloqueiosPage) => {
     setLoadingBloqueios(true);
+    setBloqueiosError(null);
     try {
       const result = await bloqueiosAgendaApi.list(p, 20, {
         ...(!isMedico && filterBloqueioMedicoId ? { medicoId: Number(filterBloqueioMedicoId) } : {}),
@@ -165,7 +175,9 @@ export default function Availability() {
       setBloqueios(result.content);
       setBloqueiosTotalPages(result.totalPages);
     } catch (err) {
-      toast.error(extractApiError(err, 'Erro ao carregar bloqueios de agenda'));
+      const msg = extractApiError(err, 'Erro ao carregar bloqueios de agenda');
+      setBloqueiosError(msg);
+      toast.error(msg);
     } finally {
       setLoadingBloqueios(false);
     }
@@ -338,9 +350,13 @@ export default function Availability() {
                 description="Escolha um médico acima para visualizar ou gerenciar os horários."
               />
             ) : loading ? (
-              <Card className="border-border p-12 text-center text-muted-foreground">
-                Carregando...
-              </Card>
+              <LoadingState message="Carregando horários..." />
+            ) : slotsError ? (
+              <ErrorState
+                title="Não foi possível carregar os horários"
+                description={slotsError}
+                onRetry={() => selectedMedicoId && fetchSlots(selectedMedicoId)}
+              />
             ) : slots.length > 0 ? (
               <Card className="border-border overflow-hidden">
                 <div className="overflow-x-auto">
@@ -433,9 +449,13 @@ export default function Availability() {
             )}
 
             {loadingBloqueios ? (
-              <Card className="border-border p-12 text-center text-muted-foreground">
-                Carregando bloqueios...
-              </Card>
+              <LoadingState message="Carregando bloqueios..." />
+            ) : bloqueiosError ? (
+              <ErrorState
+                title="Não foi possível carregar os bloqueios de agenda"
+                description={bloqueiosError}
+                onRetry={() => void fetchBloqueios(bloqueiosPage)}
+              />
             ) : bloqueios.length > 0 ? (
               <Card className="border-border overflow-hidden">
                 <div className="overflow-x-auto">

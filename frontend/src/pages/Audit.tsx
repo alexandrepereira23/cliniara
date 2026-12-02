@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -54,6 +56,7 @@ export default function Audit() {
   // Modo 1: Por Prontuário
   const [prontuarios, setProntuarios] = useState<ProntuarioListagem[]>([]);
   const [loadingPron, setLoadingPron] = useState(false);
+  const [pronError, setPronError] = useState<string | null>(null);
   const [pronPage, setPronPage] = useState(0);
   const [pronTotalPages, setPronTotalPages] = useState(0);
 
@@ -75,12 +78,14 @@ export default function Audit() {
 
   const fetchProntuarios = async (p = 0) => {
     setLoadingPron(true);
+    setPronError(null);
     try {
       const result = await prontuariosApi.list(p, 10);
       setProntuarios(result.content);
       setPronTotalPages(result.totalPages);
       setPronPage(p);
     } catch {
+      setPronError('Não foi possível carregar os prontuários para auditoria.');
       toast.error('Erro ao carregar prontuários');
     } finally {
       setLoadingPron(false);
@@ -249,7 +254,15 @@ export default function Audit() {
               </div>
 
               {loadingPron ? (
-                <div className="p-12 text-center text-muted-foreground">Carregando...</div>
+                <div className="p-6"><LoadingState message="Carregando prontuários..." /></div>
+              ) : pronError ? (
+                <div className="p-6">
+                  <ErrorState
+                    title="Não foi possível carregar os prontuários"
+                    description={pronError}
+                    onRetry={() => fetchProntuarios(pronPage)}
+                  />
+                </div>
               ) : prontuarios.length === 0 ? (
                 <div className="p-12">
                   <EmptyState

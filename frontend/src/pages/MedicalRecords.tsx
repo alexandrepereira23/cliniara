@@ -3,7 +3,10 @@ import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { Badge } from '@/components/Badge';
+import { useClinicalDraftGuard } from '@/hooks/useClinicalDraftGuard';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +46,7 @@ export default function MedicalRecords() {
 
   const [records, setRecords] = useState<ProntuarioListagem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [search, setSearch] = useState('');
@@ -74,13 +78,28 @@ export default function MedicalRecords() {
   const [inactivateTarget, setInactivateTarget] = useState<ProntuarioListagem | null>(null);
   const [inactivating, setInactivating] = useState(false);
 
+  const emptyCreateForm = { consultaId: '', anamnese: '', diagnostico: '', cid10: '', observacoes: '' };
+
+  const { hasRestoredDraft: hasRestoredCreateDraft, clearDraft: clearCreateDraft } = useClinicalDraftGuard({
+    scope: isCreateOpen && user?.login ? `prontuario-novo:${user.login}` : null,
+    value: createForm,
+    savedSnapshot: emptyCreateForm,
+    enabled: isCreateOpen && isMedico,
+    onRestore: draft => setCreateForm(draft),
+  });
+
   const fetchRecords = (p = 0, q = debouncedSearch) => {
     setLoading(true);
+    setLoadError(null);
     const trimmed = q.trim();
     const request = trimmed ? prontuariosApi.list(p, 10, trimmed) : prontuariosApi.list(p);
     request
       .then(r => { setRecords(r.content); setTotalPages(r.totalPages); })
-      .catch(() => toast.error('Erro ao carregar prontuários'))
+      .catch(err => {
+        const msg = extractApiError(err, 'Erro ao carregar prontuários');
+        setLoadError(msg);
+        toast.error(msg);
+      })
       .finally(() => setLoading(false));
   };
 
@@ -117,6 +136,7 @@ export default function MedicalRecords() {
         ...(createForm.observacoes && { observacoes: createForm.observacoes }),
       });
       toast.success('Prontuário criado com sucesso');
+      clearCreateDraft();
       setIsCreateOpen(false);
       setPage(0);
       fetchRecords(0);
@@ -237,7 +257,13 @@ export default function MedicalRecords() {
         </Card>
 
         {loading ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">Carregando...</Card>
+          <LoadingState message="Carregando prontuários..." />
+        ) : loadError ? (
+          <ErrorState
+            title="Não foi possível carregar os prontuários"
+            description={loadError}
+            onRetry={() => fetchRecords(page, debouncedSearch)}
+          />
         ) : filtered.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="overflow-x-auto">
@@ -333,12 +359,33 @@ export default function MedicalRecords() {
       </div>
 
       {/* Modal Criar Prontuário */}
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+      <Dialog open={isCreateOpen} onOpenChange={open => { if (!open && !saving) setIsCreateOpen(false); }}>
         <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Novo Prontuário</DialogTitle>
             <DialogDescription>Registre o prontuário da consulta realizada</DialogDescription>
           </DialogHeader>
+
+          {hasRestoredCreateDraft && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+            >
+              <span>Rascunho local restaurado desta sessão.</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-xs text-amber-900 hover:bg-amber-100"
+                onClick={() => {
+                  setCreateForm(emptyCreateForm);
+                  clearCreateDraft();
+                }}
+              >
+                Descartar rascunho
+              </Button>
+            </div>
+          )}
 
           <div className="space-y-5">
             <div>

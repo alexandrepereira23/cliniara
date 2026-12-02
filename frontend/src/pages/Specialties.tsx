@@ -3,6 +3,8 @@ import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -36,6 +38,7 @@ export default function Specialties() {
 
   const [specialties, setSpecialties] = useState<EspecialidadeListagem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [search, setSearch] = useState('');
@@ -47,12 +50,15 @@ export default function Specialties() {
 
   const fetchSpecialties = async (p = page) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const result = await especialidadesApi.list(p, 20);
       setSpecialties(result.content);
       setTotalPages(result.totalPages);
-    } catch {
-      toast.error('Erro ao carregar especialidades');
+    } catch (err) {
+      const msg = extractApiError(err, 'Erro ao carregar especialidades');
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -139,9 +145,13 @@ export default function Specialties() {
         </Card>
 
         {loading ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">
-            Carregando...
-          </Card>
+          <LoadingState message="Carregando especialidades..." />
+        ) : loadError ? (
+          <ErrorState
+            title="Não foi possível carregar as especialidades"
+            description={loadError}
+            onRetry={() => fetchSpecialties(page)}
+          />
         ) : filtered.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="overflow-x-auto">
@@ -159,11 +169,23 @@ export default function Specialties() {
                       {allowWrite && (
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <Button variant="ghost" size="sm" onClick={() => handleOpenModal(spec)}>
-                              <Edit className="h-4 w-4" />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Editar especialidade ${spec.nome}`}
+                              title="Editar especialidade"
+                              onClick={() => handleOpenModal(spec)}
+                            >
+                              <Edit className="h-4 w-4" aria-hidden="true" />
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => handleDelete(spec.id)}>
-                              <Trash2 className="h-4 w-4 text-destructive" />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Inativar especialidade ${spec.nome}`}
+                              title="Inativar especialidade"
+                              onClick={() => handleDelete(spec.id)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                             </Button>
                           </div>
                         </TableCell>
@@ -197,7 +219,7 @@ export default function Specialties() {
         )}
       </div>
 
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+      <Dialog open={isModalOpen} onOpenChange={open => { if (!open && !saving) setIsModalOpen(false); }}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{editingId ? 'Editar Especialidade' : 'Nova Especialidade'}</DialogTitle>

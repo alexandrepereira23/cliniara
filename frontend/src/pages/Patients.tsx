@@ -3,6 +3,8 @@ import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -79,6 +81,7 @@ export default function Patients() {
 
   const [patients, setPatients] = useState<PacienteListagem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [search, setSearch] = useState('');
@@ -101,13 +104,16 @@ export default function Patients() {
 
   const fetchPatients = async (p = page, q = debouncedSearch) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const trimmed = q.trim();
       const result = trimmed ? await pacientesApi.list(p, 10, trimmed) : await pacientesApi.list(p);
       setPatients(result.content);
       setTotalPages(result.totalPages);
-    } catch {
-      toast.error('Erro ao carregar pacientes');
+    } catch (err) {
+      const msg = extractApiError(err, 'Erro ao carregar pacientes');
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -325,9 +331,13 @@ export default function Patients() {
         </Card>
 
         {loading ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">
-            Carregando...
-          </Card>
+          <LoadingState message="Carregando pacientes..." />
+        ) : loadError ? (
+          <ErrorState
+            title="Não foi possível carregar os pacientes"
+            description={loadError}
+            onRetry={() => fetchPatients(page, debouncedSearch)}
+          />
         ) : filteredPatients.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="overflow-x-auto">
@@ -363,28 +373,42 @@ export default function Patients() {
                             <Button
                               variant="ghost"
                               size="sm"
+                              aria-label={`Ver ficha de ${patient.nome}`}
                               title="Ver ficha longitudinal do paciente"
                             >
-                              <Eye className="h-4 w-4 text-primary" />
+                              <Eye className="h-4 w-4 text-primary" aria-hidden="true" />
                             </Button>
                           </Link>
                           {allowReadConvenios && (
                             <Button
                               variant="ghost"
                               size="sm"
+                              aria-label={`${allowWrite ? 'Gerenciar' : 'Ver'} convênios de ${patient.nome}`}
                               title={allowWrite ? 'Gerenciar convênios' : 'Ver convênios'}
                               onClick={() => handleOpenConvenios(patient)}
                             >
-                              <CreditCard className="h-4 w-4 text-primary" />
+                              <CreditCard className="h-4 w-4 text-primary" aria-hidden="true" />
                             </Button>
                           )}
                           {allowWrite && (
                             <>
-                              <Button variant="ghost" size="sm" onClick={() => handleOpenModal(patient)}>
-                                <Edit className="h-4 w-4" />
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Editar paciente ${patient.nome}`}
+                                title="Editar paciente"
+                                onClick={() => handleOpenModal(patient)}
+                              >
+                                <Edit className="h-4 w-4" aria-hidden="true" />
                               </Button>
-                              <Button variant="ghost" size="sm" onClick={() => handleDelete(patient.id)}>
-                                <Trash2 className="h-4 w-4 text-destructive" />
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={`Inativar paciente ${patient.nome}`}
+                                title="Inativar paciente"
+                                onClick={() => handleDelete(patient.id)}
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                               </Button>
                             </>
                           )}
@@ -434,7 +458,7 @@ export default function Patients() {
         )}
       </div>
 
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+      <Dialog open={isModalOpen} onOpenChange={open => { if (!open && !saving) setIsModalOpen(false); }}>
         <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingId ? 'Editar Paciente' : 'Novo Paciente'}</DialogTitle>

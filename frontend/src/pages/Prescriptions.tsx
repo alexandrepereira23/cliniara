@@ -2,6 +2,8 @@ import { useState, useEffect } from 'react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { AsyncCombobox } from '@/components/AsyncCombobox';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -52,6 +54,7 @@ export default function Prescriptions() {
   // --- lista de prescrições ---
   const [prescricoes, setPrescricoes] = useState<PrescricaoListagem[]>([]);
   const [loadingPresc, setLoadingPresc] = useState(false);
+  const [prescError, setPrescError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
 
@@ -91,6 +94,7 @@ export default function Prescriptions() {
   const fetchPrescricoes = (p = 0) => {
     if (!selectedPacienteId) return;
     setLoadingPresc(true);
+    setPrescError(null);
     const request = isMedico && selectedProntuarioId
       ? prescricoesApi.listByProntuario(Number(selectedProntuarioId), p)
       : prescricoesApi.listByPaciente(Number(selectedPacienteId), p);
@@ -99,8 +103,9 @@ export default function Prescriptions() {
       .then(r => { setPrescricoes(r.content); setTotalPages(r.totalPages); })
       .catch(err => {
         const status = err?.response?.status;
-        if (status === 403) toast.error('Acesso negado às prescrições');
-        else toast.error('Erro ao carregar prescrições');
+        const msg = status === 403 ? 'Acesso negado às prescrições' : extractApiError(err, 'Erro ao carregar prescrições');
+        setPrescError(msg);
+        toast.error(msg);
         setPrescricoes([]);
       })
       .finally(() => setLoadingPresc(false));
@@ -217,7 +222,13 @@ export default function Prescriptions() {
 
         {/* Lista */}
         {loadingPresc ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">Carregando...</Card>
+          <LoadingState message="Carregando prescrições..." />
+        ) : prescError ? (
+          <ErrorState
+            title="Não foi possível carregar as prescrições"
+            description={prescError}
+            onRetry={() => fetchPrescricoes(page)}
+          />
         ) : selectedPacienteId && prescricoes.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="px-6 py-3 border-b bg-muted/30">
@@ -250,8 +261,14 @@ export default function Prescriptions() {
                         {p.dataValidade ? formatDate(p.dataValidade) : '—'}
                       </TableCell>
                       <TableCell className="text-right">
-                        <Button variant="ghost" size="sm" onClick={() => handleViewDetail(p.id)}>
-                          <Eye className="h-4 w-4" />
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`Detalhar prescrição #${p.id}`}
+                          title="Detalhar prescrição"
+                          onClick={() => handleViewDetail(p.id)}
+                        >
+                          <Eye className="h-4 w-4" aria-hidden="true" />
                         </Button>
                       </TableCell>
                     </TableRow>

@@ -1,4 +1,5 @@
 import type { JwtPayload, Role, User } from '@/types/auth'
+import { clearAllClinicalDrafts } from '@/lib/clinicalDraft'
 
 export const AUTH_TOKEN_KEY = 'token'
 export const AUTH_SESSION_CHANGED_EVENT = 'auth-session-changed'
@@ -69,6 +70,7 @@ export function clearStoredAuthSession() {
   if (!isBrowser()) return
   localStorage.removeItem(AUTH_TOKEN_KEY)
   sessionStorage.removeItem(AUTH_TOKEN_KEY)
+  clearAllClinicalDrafts()
 }
 
 export function notifyAuthSessionChanged() {

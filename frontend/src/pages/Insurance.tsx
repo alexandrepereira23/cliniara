@@ -3,6 +3,8 @@ import { DashboardLayout } from '@/components/DashboardLayout';
 import { PageHeader } from '@/components/PageHeader';
 import { SearchInput } from '@/components/SearchInput';
 import { EmptyState } from '@/components/EmptyState';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -51,6 +53,7 @@ export default function InsurancePage() {
 
   const [convenios, setConvenios] = useState<ConvenioListagem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
   const [search, setSearch] = useState('');
@@ -62,12 +65,15 @@ export default function InsurancePage() {
 
   const fetchConvenios = async (p = page) => {
     setLoading(true);
+    setLoadError(null);
     try {
       const result = await conveniosApi.list(p);
       setConvenios(result.content);
       setTotalPages(result.totalPages);
-    } catch {
-      toast.error('Erro ao carregar convênios');
+    } catch (err) {
+      const msg = extractApiError(err, 'Erro ao carregar convênios');
+      setLoadError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
@@ -167,9 +173,13 @@ export default function InsurancePage() {
         </Card>
 
         {loading ? (
-          <Card className="border-border p-12 text-center text-muted-foreground">
-            Carregando...
-          </Card>
+          <LoadingState message="Carregando convênios..." />
+        ) : loadError ? (
+          <ErrorState
+            title="Não foi possível carregar os convênios"
+            description={loadError}
+            onRetry={() => fetchConvenios(page)}
+          />
         ) : filtered.length > 0 ? (
           <Card className="border-border overflow-hidden">
             <div className="overflow-x-auto">
@@ -193,11 +203,23 @@ export default function InsurancePage() {
                       {allowWrite && (
                         <TableCell>
                           <div className="flex items-center gap-2">
-                            <Button variant="ghost" size="sm" onClick={() => handleOpenModal(conv)}>
-                              <Edit className="h-4 w-4" />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Editar convênio ${conv.nome}`}
+                              title="Editar convênio"
+                              onClick={() => handleOpenModal(conv)}
+                            >
+                              <Edit className="h-4 w-4" aria-hidden="true" />
                             </Button>
-                            <Button variant="ghost" size="sm" onClick={() => handleDelete(conv.id)}>
-                              <Trash2 className="h-4 w-4 text-destructive" />
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              aria-label={`Inativar convênio ${conv.nome}`}
+                              title="Inativar convênio"
+                              onClick={() => handleDelete(conv.id)}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                             </Button>
                           </div>
                         </TableCell>
@@ -231,7 +253,7 @@ export default function InsurancePage() {
         )}
       </div>
 
-      <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+      <Dialog open={isModalOpen} onOpenChange={open => { if (!open && !saving) setIsModalOpen(false); }}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>{editingId ? 'Editar Convênio' : 'Novo Convênio'}</DialogTitle>

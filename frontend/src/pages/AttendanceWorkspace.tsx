@@ -16,7 +16,11 @@ import {
 } from 'lucide-react';
 import { DashboardLayout } from '@/components/DashboardLayout';
 import { Badge } from '@/components/Badge';
+import { LoadingState } from '@/components/LoadingState';
+import { ErrorState } from '@/components/ErrorState';
 import { AlergiasBanner } from '@/components/clinical/AlergiasBanner';
+import { useClinicalDraftGuard } from '@/hooks/useClinicalDraftGuard';
+import { getStoredAuthSession } from '@/lib/authSession';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -80,10 +84,17 @@ export default function AttendanceWorkspace() {
 
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [transitioning, setTransitioning] = useState(false);
 
   // Formulário de evolução
   const [form, setForm] = useState({
+    anamnese: '',
+    diagnostico: '',
+    cid10: '',
+    observacoes: '',
+  });
+  const [savedFormSnapshot, setSavedFormSnapshot] = useState({
     anamnese: '',
     diagnostico: '',
     cid10: '',
@@ -112,13 +123,29 @@ export default function AttendanceWorkspace() {
 
   const syncFormFromRecord = (p: ProntuarioDetalhamento) => {
     setProntuario(p);
-    setForm({
+    const snapshot = {
       anamnese: p.anamnese ?? '',
       diagnostico: p.diagnostico ?? '',
       cid10: p.cid10 ?? '',
       observacoes: p.observacoes ?? '',
-    });
+    };
+    setForm(snapshot);
+    setSavedFormSnapshot(snapshot);
   };
+
+  const draftUserKey = getStoredAuthSession().user?.login ?? 'medico';
+  const permiteProntuario = consulta?.status === 'EM_ATENDIMENTO' || consulta?.status === 'CONCLUIDA';
+  const isDraft = prontuario?.status === 'RASCUNHO';
+  const isFinalized = prontuario != null && !isDraft;
+  const canEditFields = !prontuario || isDraft || prontuario.podeEditar !== false;
+
+  const { isDirty, hasRestoredDraft, clearDraft } = useClinicalDraftGuard({
+    scope: consulta ? `attendance:${draftUserKey}:${consulta.id}` : null,
+    value: form,
+    savedSnapshot: savedFormSnapshot,
+    enabled: !loading && Boolean(consulta) && permiteProntuario && canEditFields,
+    onRestore: draft => setForm(draft),
+  });
 
   useEffect(() => {
     if (!consultaId || Number.isNaN(consultaId)) {
@@ -172,7 +199,7 @@ export default function AttendanceWorkspace() {
     return () => {
       active = false;
     };
-  }, [consultaId]);
+  }, [consultaId, reloadTick]);
 
   const handleStartAttendance = async () => {
     if (!consulta) return;
@@ -231,6 +258,7 @@ export default function AttendanceWorkspace() {
         });
       }
       syncFormFromRecord(saved);
+      clearDraft();
       toast.success(asDraft ? 'Rascunho salvo com sucesso' : 'Prontuário salvo com sucesso');
     } catch (err) {
       toast.error(extractApiError(err, 'Erro ao salvar prontuário'));
@@ -259,6 +287,7 @@ export default function AttendanceWorkspace() {
       });
       const finalized = await prontuariosApi.finalizar(prontuario.id);
       syncFormFromRecord(finalized);
+      clearDraft();
       toast.success('Prontuário finalizado com sucesso');
     } catch (err) {
       toast.error(extractApiError(err, 'Erro ao finalizar prontuário'));
@@ -360,10 +389,6 @@ export default function AttendanceWorkspace() {
     iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—';
 
   const idadeLabel = paciente ? formatAgeFromBirthDate(paciente.dataNascimento, paciente.idade) : null;
-  const permiteProntuario = consulta?.status === 'EM_ATENDIMENTO' || consulta?.status === 'CONCLUIDA';
-  const isDraft = prontuario?.status === 'RASCUNHO';
-  const isFinalized = prontuario != null && !isDraft;
-  const canEditFields = !prontuario || isDraft || prontuario.podeEditar !== false;
 
   return (
     <DashboardLayout>
@@ -426,11 +451,13 @@ export default function AttendanceWorkspace() {
         </div>
 
         {loading ? (
-          <Card className="p-12 text-center text-muted-foreground">Carregando workspace de atendimento...</Card>
+          <LoadingState message="Carregando workspace de atendimento..." />
         ) : errorMessage || !consulta ? (
-          <Card className="p-8 text-center">
-            <p className="text-sm text-destructive">{errorMessage ?? 'Consulta não encontrada.'}</p>
-          </Card>
+          <ErrorState
+            title="Não foi possível carregar o atendimento"
+            description={errorMessage ?? 'Consulta não encontrada.'}
+            onRetry={() => setReloadTick(t => t + 1)}
+          />
         ) : (
           <>
             {consulta.idPaciente && (
@@ -449,11 +476,12 @@ export default function AttendanceWorkspace() {
                   <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
                     <div>
                       <CardTitle className="text-lg flex items-center gap-2">
-                        <BookOpen className="h-5 w-5 text-primary" />
+                        <BookOpen className="h-5 w-5 text-primary" aria-hidden="true" />
                         Evolução Clínica / Prontuário
                       </CardTitle>
                     </div>
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isDirty && <Badge variant="warning">Alterações não salvas</Badge>}
                       {!prontuario && <Badge variant="default">Não salvo</Badge>}
                       {isDraft && <Badge variant="warning">Rascunho</Badge>}
                       {isFinalized && (
@@ -461,7 +489,7 @@ export default function AttendanceWorkspace() {
                           <Badge variant="success">Finalizado</Badge>
                           {!canEditFields && (
                             <Badge variant="default">
-                              <Lock className="h-3 w-3 mr-1 inline" />
+                              <Lock className="h-3 w-3 mr-1 inline" aria-hidden="true" />
                               Janela 24h encerrada
                             </Badge>
                           )}
@@ -470,6 +498,26 @@ export default function AttendanceWorkspace() {
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    {hasRestoredDraft && (
+                      <div
+                        role="status"
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                      >
+                        <span>Rascunho local restaurado desta sessão. Salve no servidor para persistir definitivamente.</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="h-7 px-2 text-xs text-amber-900 hover:bg-amber-100"
+                          onClick={() => {
+                            setForm(savedFormSnapshot);
+                            clearDraft();
+                          }}
+                        >
+                          Descartar rascunho local
+                        </Button>
+                      </div>
+                    )}
                     {!permiteProntuario ? (
                       <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
                         Inicie o atendimento acima (status <strong>Em Atendimento</strong>) para registrar a evolução clínica, prescrições e atestados.
