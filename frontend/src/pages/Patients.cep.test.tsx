@@ -148,4 +148,59 @@ describe('Patients - Integração CEP', () => {
       );
     });
   });
+
+  it('exibe estado de erro com retry quando falha o carregamento da lista de pacientes', async () => {
+    pacientesApiMock.list
+      .mockRejectedValueOnce(new Error('Falha de rede'))
+      .mockResolvedValueOnce(emptyPage());
+
+    render(<Patients />);
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toBeInTheDocument();
+
+    const retryBtn = within(alert).getByRole('button', { name: /tentar novamente/i });
+    await userEvent.click(retryBtn);
+
+    await waitFor(() => {
+      expect(pacientesApiMock.list).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+  });
+
+  it('preserva os campos digitados e mantém o modal aberto quando o cadastro falha', async () => {
+    pacientesApiMock.create.mockRejectedValueOnce({
+      response: { data: { message: 'CPF já cadastrado' } },
+    });
+
+    render(<Patients />);
+
+    const novoBtn = await screen.findByRole('button', { name: /novo paciente/i });
+    await userEvent.click(novoBtn);
+
+    const dialog = await screen.findByRole('dialog');
+    const modal = within(dialog);
+
+    await userEvent.type(modal.getByLabelText(/nome/i), 'Maria Oliveira');
+    await userEvent.type(modal.getByLabelText(/e-mail/i), 'maria@oliveira.com');
+    await userEvent.type(modal.getByLabelText(/telefone/i), '62988887777');
+    await userEvent.type(modal.getByLabelText(/cpf/i), '52998224725');
+    await userEvent.type(modal.getByLabelText(/cep/i), '74000000');
+    await userEvent.type(modal.getByLabelText(/^uf/i), 'GO');
+    await userEvent.type(modal.getByLabelText(/cidade/i), 'Goiânia');
+    await userEvent.type(modal.getByLabelText(/logradouro/i), 'Rua 20');
+    await userEvent.type(modal.getByLabelText(/bairro/i), 'Bueno');
+    await userEvent.type(modal.getByLabelText(/número/i), '250');
+
+    await userEvent.click(modal.getByRole('button', { name: /^cadastrar$/i }));
+
+    await waitFor(() => {
+      expect(pacientesApiMock.create).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(modal.getByLabelText(/nome/i)).toHaveValue('Maria Oliveira');
+    expect(modal.getByLabelText(/e-mail/i)).toHaveValue('maria@oliveira.com');
+    expect(modal.getByLabelText(/logradouro/i)).toHaveValue('Rua 20');
+  });
 });

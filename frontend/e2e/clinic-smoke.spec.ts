@@ -142,7 +142,7 @@ test.describe.serial('Jornada Clínica Smoke E2E (Usuários, CEP, Disponibilidad
     await expect(page.getByText('Paciente cadastrado com sucesso')).toBeVisible()
 
     // Abre a Ficha Longitudinal do Paciente como ROLE_FUNCIONARIO e valida RBAC/LGPD (sem Histórico Clínico)
-    await page.getByRole('link', { name: run.pacienteNome }).click()
+    await page.getByRole('link', { name: run.pacienteNome, exact: true }).click()
     await expect(page).toHaveURL(/\/patients\/\d+$/)
     await expect(page.getByRole('heading', { name: run.pacienteNome })).toBeVisible()
     await expect(page.getByRole('tab', { name: /Convênios/i })).toBeVisible()
@@ -263,10 +263,17 @@ test.describe.serial('Jornada Clínica Smoke E2E (Usuários, CEP, Disponibilidad
 
     const sidebarNav = page.locator('aside nav')
     await expect(sidebarNav.getByRole('link', { name: 'IA clínica' })).toBeVisible()
+    await expect(sidebarNav.getByRole('link', { name: 'Médicos' })).toHaveCount(0)
     await expect(sidebarNav.getByRole('link', { name: 'Usuários' })).toHaveCount(0)
     await expect(sidebarNav.getByRole('link', { name: 'Especialidades' })).toHaveCount(0)
     await expect(sidebarNav.getByRole('link', { name: 'Convênios' })).toHaveCount(0)
     await expect(sidebarNav.getByRole('link', { name: 'Auditoria LGPD' })).toHaveCount(0)
+
+    // Tentativa direta de ROLE_MEDICO acessar /doctors deve exibir tela 403 e retornar para /
+    await page.goto('/doctors')
+    await expect(page.getByRole('heading', { name: 'Acesso Negado' })).toBeVisible()
+    await page.getByRole('button', { name: 'Voltar para o início' }).click()
+    await expect(page).toHaveURL(/\/$/)
 
     await sidebarNav.getByRole('link', { name: 'Consultas' }).click()
     await expect(page).toHaveURL(/\/appointments$/)

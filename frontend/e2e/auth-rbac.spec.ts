@@ -31,8 +31,11 @@ test.describe('Autenticação e Guardas de Perfil (RBAC)', () => {
     await expect(sidebarNav.getByRole('link', { name: 'Prontuários' })).toHaveCount(0)
     await expect(sidebarNav.getByRole('link', { name: 'IA clínica' })).toHaveCount(0)
 
-    // Tentativa de acesso direto a rota operacional deve redirecionar de volta para /users
+    // Tentativa de acesso direto a rota operacional deve exibir tela dedicada 403 e permitir voltar para /users
     await page.goto('/doctors')
+    await expect(page.getByRole('heading', { name: 'Acesso Negado' })).toBeVisible()
+    await expect(page.getByText('Erro 403')).toBeVisible()
+    await page.getByRole('button', { name: 'Voltar para o início' }).click()
     await expect(page).toHaveURL(/\/users$/)
 
     await page.getByRole('button', { name: 'Sair' }).click()
