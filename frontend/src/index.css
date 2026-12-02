@@ -57,7 +57,7 @@
   --secondary: #E5DED7;
   --secondary-foreground: #1C1917;
   --muted: #EDE8E3;
-  --muted-foreground: #78716C;
+  --muted-foreground: #57534E;
   --accent: #6B7F6A;
   --accent-foreground: #FDFCFB;
   --destructive: #C4714F;
@@ -132,6 +132,14 @@
   input[type="checkbox"]:not(:disabled),
   input[type="radio"]:not(:disabled) {
     @apply cursor-pointer;
+  }
+  a[href]:focus-visible,
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    @apply outline-2 outline-offset-2 outline-ring;
   }
 }
 

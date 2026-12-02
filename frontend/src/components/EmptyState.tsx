@@ -20,7 +20,7 @@ export function EmptyState({
     <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-muted/30 py-12 px-4">
       {Icon && (
         <div className="mb-4 rounded-full bg-primary/10 p-3">
-          <Icon className="h-8 w-8 text-primary" />
+          <Icon className="h-8 w-8 text-primary" aria-hidden="true" />
         </div>
       )}
       <h3 className="text-lg font-semibold text-foreground">{title}</h3>

@@ -4,7 +4,8 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { AlertCircle, Loader2 } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
-import { clearInvalidStoredAuthSession } from '@/lib/authSession'
+import { clearInvalidStoredAuthSession, getStoredAuthSession } from '@/lib/authSession'
+import { getDefaultRouteForRole } from '@/lib/rbac'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -35,7 +36,8 @@ export default function Login() {
     setAuthError(null)
     try {
       await login(data.login, data.senha)
-      window.location.href = '/'
+      const role = getStoredAuthSession().user?.role
+      window.location.href = getDefaultRouteForRole(role)
     } catch (err) {
       const axiosErr = err as AxiosError<unknown>
       const status = axiosErr?.response?.status

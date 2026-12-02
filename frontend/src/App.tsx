@@ -6,6 +6,8 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { ThemeProvider } from "./contexts/ThemeContext";
 import { AuthProvider } from "./contexts/AuthContext";
 import { useAuth } from "./hooks/useAuth";
+import Forbidden from "@/pages/Forbidden";
+import type { Role } from "./types/auth";
 
 const NotFound = lazy(() => import("@/pages/NotFound"));
 const Dashboard = lazy(() => import("@/pages/Dashboard"));
@@ -25,19 +27,21 @@ const Audit = lazy(() => import("@/pages/Audit"));
 const ClinicalAI = lazy(() => import("@/pages/ClinicalAI"));
 const Login = lazy(() => import("@/pages/Login"));
 
+const OPERATIONAL_ALL: Role[] = ['ROLE_FUNCIONARIO', 'ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR'];
+const NON_MEDICO_OPERATIONAL: Role[] = ['ROLE_FUNCIONARIO', 'ROLE_AUDITOR', 'ROLE_GESTOR'];
+const CLINICAL_RECORDS_ROLES: Role[] = ['ROLE_MEDICO', 'ROLE_AUDITOR', 'ROLE_GESTOR'];
+const GOVERNANCE_ROLES: Role[] = ['ROLE_AUDITOR', 'ROLE_GESTOR'];
+
 function RouteFallback() {
   return (
-    <div className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground">
+    <div
+      role="status"
+      aria-live="polite"
+      className="flex h-screen items-center justify-center bg-background text-sm text-muted-foreground"
+    >
       Carregando...
     </div>
   );
-}
-
-function AdminRoute({ component: Component }: { component: React.ComponentType }) {
-  const { isAuthenticated, user } = useAuth();
-  if (!isAuthenticated) return <Redirect to="/login" />;
-  if (user?.role !== 'ROLE_ADMIN') return <Redirect to="/" />;
-  return <Component />;
 }
 
 function DashboardRoute({ component: Component }: { component: React.ComponentType }) {
@@ -48,34 +52,18 @@ function DashboardRoute({ component: Component }: { component: React.ComponentTy
   return <Component />;
 }
 
-function NonAdminRoute({ component: Component }: { component: React.ComponentType }) {
+export function RoleRoute({
+  allowedRoles,
+  component: Component,
+}: {
+  allowedRoles: Role[];
+  component: React.ComponentType;
+}) {
   const { isAuthenticated, user } = useAuth();
   if (!isAuthenticated) return <Redirect to="/login" />;
-  if (user?.role === 'ROLE_ADMIN') return <Redirect to="/users" />;
-  return <Component />;
-}
-
-function ProntuarioRoute({ component: Component }: { component: React.ComponentType }) {
-  const { isAuthenticated, user } = useAuth();
-  if (!isAuthenticated) return <Redirect to="/login" />;
-  if (user?.role === 'ROLE_ADMIN') return <Redirect to="/users" />;
-  if (user?.role !== 'ROLE_MEDICO' && user?.role !== 'ROLE_AUDITOR' && user?.role !== 'ROLE_GESTOR') {
-    return <Redirect to="/" />;
+  if (!user?.role || !allowedRoles.includes(user.role)) {
+    return <Forbidden />;
   }
-  return <Component />;
-}
-
-function AuditorRoute({ component: Component }: { component: React.ComponentType }) {
-  const { isAuthenticated, user } = useAuth();
-  if (!isAuthenticated) return <Redirect to="/login" />;
-  if (user?.role !== 'ROLE_AUDITOR' && user?.role !== 'ROLE_GESTOR') return <Redirect to="/" />;
-  return <Component />;
-}
-
-function MedicoRoute({ component: Component }: { component: React.ComponentType }) {
-  const { isAuthenticated, user } = useAuth();
-  if (!isAuthenticated) return <Redirect to="/login" />;
-  if (user?.role !== 'ROLE_MEDICO') return <Redirect to="/" />;
   return <Component />;
 }
 
@@ -85,20 +73,21 @@ function Router() {
       <Switch>
         <Route path="/login" component={Login} />
         <Route path="/" component={() => <DashboardRoute component={Dashboard} />} />
-        <Route path="/users" component={() => <AdminRoute component={Users} />} />
-        <Route path="/doctors" component={() => <NonAdminRoute component={Doctors} />} />
-        <Route path="/patients" component={() => <NonAdminRoute component={Patients} />} />
-        <Route path="/patients/:id" component={() => <NonAdminRoute component={PatientDetail} />} />
-        <Route path="/appointments" component={() => <NonAdminRoute component={Appointments} />} />
-        <Route path="/appointments/:id/attend" component={() => <MedicoRoute component={AttendanceWorkspace} />} />
-        <Route path="/medical-records" component={() => <ProntuarioRoute component={MedicalRecords} />} />
-        <Route path="/prescriptions" component={() => <NonAdminRoute component={Prescriptions} />} />
-        <Route path="/certificates" component={() => <NonAdminRoute component={Certificates} />} />
-        <Route path="/specialties" component={() => <NonAdminRoute component={Specialties} />} />
-        <Route path="/insurance" component={() => <NonAdminRoute component={Insurance} />} />
-        <Route path="/availability" component={() => <NonAdminRoute component={Availability} />} />
-        <Route path="/audit" component={() => <AuditorRoute component={Audit} />} />
-        <Route path="/clinical-ai" component={() => <MedicoRoute component={ClinicalAI} />} />
+        <Route path="/users" component={() => <RoleRoute allowedRoles={['ROLE_ADMIN']} component={Users} />} />
+        <Route path="/doctors" component={() => <RoleRoute allowedRoles={NON_MEDICO_OPERATIONAL} component={Doctors} />} />
+        <Route path="/patients" component={() => <RoleRoute allowedRoles={OPERATIONAL_ALL} component={Patients} />} />
+        <Route path="/patients/:id" component={() => <RoleRoute allowedRoles={OPERATIONAL_ALL} component={PatientDetail} />} />
+        <Route path="/appointments" component={() => <RoleRoute allowedRoles={OPERATIONAL_ALL} component={Appointments} />} />
+        <Route path="/appointments/:id/attend" component={() => <RoleRoute allowedRoles={['ROLE_MEDICO']} component={AttendanceWorkspace} />} />
+        <Route path="/medical-records" component={() => <RoleRoute allowedRoles={CLINICAL_RECORDS_ROLES} component={MedicalRecords} />} />
+        <Route path="/prescriptions" component={() => <RoleRoute allowedRoles={OPERATIONAL_ALL} component={Prescriptions} />} />
+        <Route path="/certificates" component={() => <RoleRoute allowedRoles={OPERATIONAL_ALL} component={Certificates} />} />
+        <Route path="/specialties" component={() => <RoleRoute allowedRoles={NON_MEDICO_OPERATIONAL} component={Specialties} />} />
+        <Route path="/insurance" component={() => <RoleRoute allowedRoles={NON_MEDICO_OPERATIONAL} component={Insurance} />} />
+        <Route path="/availability" component={() => <RoleRoute allowedRoles={OPERATIONAL_ALL} component={Availability} />} />
+        <Route path="/audit" component={() => <RoleRoute allowedRoles={GOVERNANCE_ROLES} component={Audit} />} />
+        <Route path="/clinical-ai" component={() => <RoleRoute allowedRoles={['ROLE_MEDICO']} component={ClinicalAI} />} />
+        <Route path="/403" component={Forbidden} />
         <Route path="/404" component={NotFound} />
         <Route component={NotFound} />
       </Switch>
